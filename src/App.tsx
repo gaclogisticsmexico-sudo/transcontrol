@@ -460,6 +460,110 @@ const nombreCliente = (nombre, clients, trips) => {
   if (c) return limpiaNombre(c.name);
   return clientesUnicos(trips || []).find(n => normTxt(n) === k) || limpiaNombre(nombre);
 };
+// ── Clientes repetidos ("KADIKA", "Kadica", "Kadika SA de CV") ──
+// Para comparar: sin acentos, puntos ni "S.A. de C.V." (igual que el bot).
+const SUF_CLI = /\b(s ?a ?p ?i|s ?a ?b|s ?de ?r ?l|s ?a|de ?c ?v|c ?v|s ?c|de|y|cia)\b/g;
+const llaveCli = s => {
+  const t = normTxt(s).replace(/[^a-z0-9ñ ]/g, " ");
+  return t.replace(SUF_CLI, " ").split(/\s+/).filter(Boolean).join(" ") || t.split(/\s+/).filter(Boolean).join(" ");
+};
+const distLev = (a, b) => {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+};
+// ¿Dos nombres de cliente parecen el mismo? (mismo nombre con otra letra, junto/separado, o uno es el otro con algo más al final)
+const mismoCliente = (a, b) => {
+  const ka = llaveCli(a), kb = llaveCli(b), ca = ka.replace(/ /g, ""), cb = kb.replace(/ /g, "");
+  if (!ca || !cb) return false;
+  if (ca === cb) return true;
+  const L = Math.max(ca.length, cb.length);
+  if (L >= 5 && 1 - distLev(ca, cb) / L >= 0.8) return true;
+  const [wc, wl] = ka.split(" ").length <= kb.split(" ").length ? [ka.split(" "), kb.split(" ")] : [kb.split(" "), ka.split(" ")];
+  return wc.join("").length >= 4 && wc.every((w, i) => wl[i] === w);
+};
+// Todos los nombres con los que aparece un cliente: catálogo, servicios, tercerizados y tarifario.
+function nombresDeClientes({ trips, outsourced, tarifario, clients }) {
+  const m = new Map();
+  const ent = n => { const k = limpiaNombre(n); if (!k) return null; if (!m.has(k)) m.set(k, { name: k, viajes: 0, terc: 0, tarifas: 0, cli: null }); return m.get(k); };
+  (clients || []).forEach(c => { const e = ent(c.name); if (e) e.cli = c; });
+  (trips || []).forEach(t => { const e = ent(t.client); if (e) e.viajes++; });
+  (outsourced || []).forEach(o => { const e = ent(o.client); if (e) e.terc++; });
+  (tarifario || []).forEach(t => { const e = ent(t.clientName); if (e) e.tarifas++; });
+  // Un nombre que ya es "otro nombre" de un cliente del catálogo es de ese cliente
+  for (const e of m.values()) if (!e.cli) e.cli = (clients || []).find(c => (c.aliases || []).some(a => normTxt(a) === normTxt(e.name))) || null;
+  return [...m.values()];
+}
+const firmaGrupo = nombres => nombres.map(normTxt).sort().join("|");
+// Grupos de nombres que parecen el mismo cliente (los que se descartaron con "No son el mismo" no vuelven).
+function gruposParecidos(lista, descartados) {
+  const padre = lista.map((_, i) => i);
+  const raiz = i => (padre[i] === i ? i : (padre[i] = raiz(padre[i])));
+  for (let i = 0; i < lista.length; i++) for (let j = i + 1; j < lista.length; j++) {
+    const a = lista[i], b = lista[j];
+    const mismoCat = a.cli && b.cli && a.cli.id === b.cli.id;
+    if (mismoCat || mismoCliente(a.name, b.name)) padre[raiz(i)] = raiz(j);
+  }
+  const g = {};
+  lista.forEach((e, i) => { (g[raiz(i)] = g[raiz(i)] || []).push(e); });
+  const no = new Set(descartados || []);
+  return Object.values(g).filter(x => x.length > 1 && !no.has(firmaGrupo(x.map(e => e.name))))
+    .map(x => x.sort((a, b) => (b.cli ? 1 : 0) - (a.cli ? 1 : 0) || (b.viajes + b.terc) - (a.viajes + a.terc)))
+    .sort((a, b) => b.reduce((s, e) => s + e.viajes, 0) - a.reduce((s, e) => s + e.viajes, 0));
+}
+
+// Juntar: el catálogo queda con UN cliente llamado `canon`; los demás nombres
+// (y los "otros nombres" de los que se juntan) quedan como sus aliases. Toma
+// RFC y razón social de cualquiera si el que se queda no los tiene.
+// Devuelve { next, n } o null si no cambia nada.
+function unirEnCatalogo(lista, nombres, canon) {
+  const vars = new Set([...nombres, canon].map(normTxt));
+  const es = x => !!x && vars.has(normTxt(x));
+  const del = lista.filter(c => es(c.name) || (c.aliases || []).some(es));
+  const base = del.find(c => normTxt(c.name) === normTxt(canon)) || del.find(c => c.rfc) || del[0];
+  const vistos = new Set([normTxt(canon)]);
+  const aliases = [];
+  for (const n of [...del.flatMap(c => [c.name, ...(c.aliases || [])]), ...nombres].map(limpiaNombre))
+    if (n && !vistos.has(normTxt(n))) { vistos.add(normTxt(n)); aliases.push(n); }
+  const otros = del.filter(c => c !== base);
+  const unido = { ...Object.assign({}, ...[...otros].reverse()), ...(base || { id: genId(), source: "app", createdAt: new Date().toISOString() }),
+    name: canon, aliases, active: true,
+    rfc: base?.rfc || otros.find(c => c.rfc)?.rfc || "",
+    razonSocialId: base?.razonSocialId || otros.find(c => c.razonSocialId)?.razonSocialId || "" };
+  if (base && !otros.length && J(base) === J(unido)) return null;
+  const fuera = new Set(otros.map(c => c.id));
+  const next = lista.filter(c => !fuera.has(c.id)).map(c => (base && c.id === base.id ? unido : c));
+  return { next: base ? next : [...next, unido], n: 1 };
+}
+// Cambia a `canon` el cliente de cada registro que tenga alguno de esos nombres
+// (y ya no queda "por confirmar").
+function renombrarCliente(lista, campo, nombres, canon) {
+  const vars = new Set([...nombres, canon].map(normTxt));
+  let n = 0;
+  const next = lista.map(x => {
+    if (!x || !x[campo] || !vars.has(normTxt(x[campo]))) return x;
+    if (x[campo] === canon && !x.clientePorConfirmar) return x;
+    n++;
+    const y = { ...x, [campo]: canon };
+    if (y.clientePorConfirmar) y.clientePorConfirmar = false;
+    return y;
+  });
+  return { next, n };
+}
+// Tarifario: si dos nombres tenían la misma ruta y unidad, se queda la tarifa más reciente.
+function renombrarTarifas(lista, nombres, canon) {
+  const r = renombrarCliente(lista, "clientName", nombres, canon);
+  if (!r.n) return r;
+  const llave = t => [t.clientName, t.origin, t.destination, t.unidad].map(normTxt).join("|");
+  const mejor = {};
+  r.next.forEach(t => { if (normTxt(t.clientName) !== normTxt(canon)) return; const k = llave(t); if (!mejor[k] || String(t.lastUpdated || "") > String(mejor[k].lastUpdated || "")) mejor[k] = t; });
+  return { next: r.next.filter(t => normTxt(t.clientName) !== normTxt(canon) || mejor[llave(t)] === t), n: r.n };
+}
+
 // El tarifario va por ruta y unidad. La unidad es el modelo: las dos NP300 cobran igual.
 const modeloUnidad = (t, vehicles) => limpiaNombre((vehicles || []).find(v => v.id === t.vehicleId)?.model);
 const mismaRuta = (a, b) => normTxt(a.clientName ?? a.client) === normTxt(b.clientName ?? b.client) && normTxt(a.origin) === normTxt(b.origin) && normTxt(a.destination) === normTxt(b.destination);
@@ -503,6 +607,7 @@ function TripFlags({ t, razones }) {
       {sinRS && <span className="badge ba" style={st} title="Sin razón social">🏢 Sin RS</span>}
       {t.canal === "whatsapp" && <span className="badge bg" style={st} title="Capturado por WhatsApp">💬 WhatsApp</span>}
       {t.folioWeb && <span className="badge bb" style={st} title="Folio de cotización web">🌐 {t.folioWeb}</span>}
+      {t.clientePorConfirmar && <span className="badge ba" style={st} title="El chofer lo escribió y no está en el catálogo: confírmalo o corrígelo">❓ Cliente por confirmar</span>}
       {t.prueba && <span className="badge bpu" style={st}>🧪 Prueba</span>}
     </>
   );
@@ -4101,7 +4206,103 @@ function AdminUnidades({ trips, inspections, vehicles }) {
   );
 }
 
-function AdminConfig({ trips, vehicles, drivers, clients, providers, razones, onSaveVehicles, onSaveDrivers, onSaveClients, onSaveProviders, onSaveRazones }) {
+// Un grupo de nombres que parecen el mismo cliente: se palomean los que sí son,
+// se elige con qué nombre se queda y se juntan (servicios, tercerizados,
+// tarifario y catálogo). Los otros nombres quedan como "otros nombres" del
+// cliente, así la próxima vez que alguien lo escriba igual se reconoce solo.
+function GrupoClientes({ grupo, razones, manual, onJuntar, onDescartar }) {
+  const [marcados, setMarcados] = useState(() => new Set(manual ? [] : grupo.map(e => e.name)));
+  const sel = grupo.filter(e => marcados.has(e.name));
+  const usos = e => e.viajes + e.terc;
+  const porUso = [...sel].sort((a, b) => usos(b) - usos(a));
+  const sugerido = limpiaNombre((sel.find(e => e.cli?.rfc) || sel.find(e => e.cli))?.cli?.name || porUso[0]?.name || "");
+  const [canon, setCanon] = useState("");
+  const opciones = [...new Set([sugerido, ...sel.map(e => e.name)].filter(Boolean))];
+  const nombre = opciones.includes(canon) ? canon : sugerido;
+  const [trabajando, setTrabajando] = useState(false);
+  const rfcs = [...new Set(sel.map(e => e.cli?.rfc).filter(Boolean).map(r => r.toUpperCase()))];
+  const toggle = n => setMarcados(p => { const x = new Set(p); x.has(n) ? x.delete(n) : x.add(n); return x; });
+  const juntar = async () => {
+    if (sel.length < 2 || !nombre) return;
+    const total = sel.reduce((s, e) => s + usos(e), 0);
+    if (!confirm(`¿Juntar ${sel.length} nombres en "${nombre}"?\n\n${sel.map(e => "• " + e.name).join("\n")}\n\nSe cambian ${total} servicio(s) a "${nombre}" y los demás nombres quedan como otros nombres del cliente (así se reconocen solos la próxima vez).`)) return;
+    setTrabajando(true);
+    try {
+      await onJuntar(sel.map(e => e.name), nombre);
+      // Los que dejó sin palomear no son ese cliente: que no vuelvan a salir juntos
+      const fuera = grupo.filter(e => !marcados.has(e.name)).map(e => e.name);
+      if (fuera.length && onDescartar) await onDescartar([nombre, ...fuera]);
+    } finally { setTrabajando(false); }
+  };
+  return (
+    <div className="card" style={{ background: "var(--bg3)" }}>
+      {!manual && <div className="tsm txt2 mb8">¿Son el mismo cliente? Deja palomeados los que sí.</div>}
+      <div className="fcol gap4 mb8">
+        {grupo.map(e => (
+          <label key={e.name} className="flex aic gap8" style={{ cursor: "pointer" }}>
+            <input type="checkbox" checked={marcados.has(e.name)} onChange={() => toggle(e.name)} style={{ width: "auto" }} />
+            <span style={{ fontWeight: 700 }}>{e.name}</span>
+            <span className="tsm txt2">
+              {[e.viajes ? `${e.viajes} servicio(s)` : "", e.terc ? `${e.terc} tercerizado(s)` : "", e.tarifas ? `${e.tarifas} tarifa(s)` : ""].filter(Boolean).join(" · ") || "sin servicios"}
+              {e.cli && <> · <span className="badge bb">catálogo{e.cli.rfc ? ` · ${e.cli.rfc}` : ""}{e.cli.razonSocialId ? ` · ${razones.find(r => r.id === e.cli.razonSocialId)?.short || ""}` : ""}</span></>}
+            </span>
+          </label>
+        ))}
+      </div>
+      {rfcs.length > 1 && <div className="tsm mb8" style={{ color: "var(--red)" }}>⚠️ Tienen RFC distinto ({rfcs.join(", ")}): probablemente son clientes diferentes.</div>}
+      {sel.length >= 2 && (
+        <div className="flex aic gap8 mb8" style={{ flexWrap: "wrap" }}>
+          <span className="tsm">Quedarse con el nombre:</span>
+          <select value={nombre} onChange={e => setCanon(e.target.value)} style={{ width: "auto" }}>
+            {opciones.map(n => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </div>
+      )}
+      <div className="flex gap8" style={{ flexWrap: "wrap" }}>
+        <button className="btn btn-a btn-sm" disabled={sel.length < 2 || trabajando} onClick={juntar}>
+          {trabajando ? "Juntando…" : sel.length < 2 ? "Palomea al menos 2" : `🔀 Juntar en ${nombre}`}
+        </button>
+        {!manual && <button className="btn btn-g btn-sm" disabled={trabajando} onClick={() => onDescartar(grupo.map(e => e.name))}>No son el mismo</button>}
+      </div>
+    </div>
+  );
+}
+
+function JuntarClientes({ trips, outsourced, tarifario, clients, razones, noJuntar, onJuntar, onNoJuntar }) {
+  const [abierto, setAbierto] = useState(false);
+  const [q, setQ] = useState("");
+  const lista = useMemo(() => nombresDeClientes({ trips, outsourced, tarifario, clients }), [trips, outsourced, tarifario, clients]);
+  const grupos = useMemo(() => gruposParecidos(lista, noJuntar), [lista, noJuntar]);
+  const qk = llaveCli(q);
+  const aMano = qk.length >= 2 ? lista.filter(e => llaveCli(e.name).includes(qk) || mismoCliente(e.name, q)) : [];
+  return (
+    <div className="card mb12" style={{ borderColor: grupos.length ? "var(--amber)" : undefined }}>
+      <div className="flex aic jb" style={{ gap: 8, flexWrap: "wrap" }}>
+        <div>
+          <div style={{ fontWeight: 700 }}>🔀 Clientes repetidos</div>
+          <div className="tsm txt2">{grupos.length ? `${grupos.length} cliente(s) escritos de varias formas` : "No veo clientes repetidos"}</div>
+        </div>
+        <button className="btn btn-g btn-sm" onClick={() => setAbierto(a => !a)}>{abierto ? "Cerrar" : "Revisar"}</button>
+      </div>
+      {abierto && (
+        <div className="fcol gap8 mt8">
+          <Field label="Buscar para juntar a mano (si alguno no salió solo)">
+            <input value={q} onChange={e => setQ(e.target.value)} placeholder="Ej. kadika" />
+          </Field>
+          {qk.length >= 2 && (aMano.length
+            ? <GrupoClientes key={"m:" + qk + ":" + aMano.length} grupo={aMano} razones={razones} manual onJuntar={async (n, c) => { await onJuntar(n, c); setQ(""); }} />
+            : <div className="tsm txt2">No hay clientes con “{q}”.</div>)}
+          {grupos.map(g => (
+            <GrupoClientes key={firmaGrupo(g.map(e => e.name))} grupo={g} razones={razones} onJuntar={onJuntar} onDescartar={onNoJuntar} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AdminConfig({ trips, vehicles, drivers, clients, providers, razones, onSaveVehicles, onSaveDrivers, onSaveClients, onSaveProviders, onSaveRazones,
+  outsourced, tarifario, noJuntar, onJuntarClientes, onNoJuntar }) {
   const [nv, setNv] = useState({ plates: "", model: "", year: "" });
   const [nd, setNd] = useState({ name: "", license: "", phone: "" });
   const [nc, setNc] = useState({ name: "", rfc: "" });
@@ -4237,6 +4438,8 @@ function AdminConfig({ trips, vehicles, drivers, clients, providers, razones, on
       {/* ── CATÁLOGO DE CLIENTES ── */}
       <div className="mt16 mb16">
         <div className="stitle">🤝 Catálogo de Clientes</div>
+        {onJuntarClientes && <JuntarClientes trips={trips} outsourced={outsourced} tarifario={tarifario} clients={clients} razones={razones}
+          noJuntar={noJuntar} onJuntar={onJuntarClientes} onNoJuntar={onNoJuntar} />}
         <div className="card mb12">
           <div className="tsm txt2 mb8">Asigna cada cliente a una Razón Social para que los viajes se clasifiquen automáticamente.</div>
           <div className="g2 mb8">
@@ -6493,7 +6696,7 @@ function MiDia({ trips, outsourced, drivers, vehicles, razones, clients, tarifar
   );
 }
 
-function AdminApp({ rol = "admin", quien, cartasPorte, clientesFiscales, catalogoFiscal, onAddFiscal, onUpdFiscal, gpsSin, gpsResp, onUpdateCP, checadas, gpsKm, cargasComb, mantenimientos, trips, inspections, vehicles, drivers, expenses, outsourced, razones, clients, providers, schedule, instructions, instant, socios, distributions, tarifario, onAdd, onUpdate, onDelete, onAddIns, onSaveExpenses, onAddOut, onUpdateOut, onDeleteOut, onSaveVehicles, onSaveDrivers, onSaveRazones, onSaveClients, onSaveProviders, onUpdateInstant, onAddStatusRequest, onResolveInspection, onDeleteInspection, onSaveSocios, onAddDistribution, onUpdDistribution, onUpsertTarifa, onUpdTarifa, saveTarifario, onDeleteTarifa, onLogout, verPrueba, nPrueba, onToggleVerPrueba }) {
+function AdminApp({ rol = "admin", quien, cartasPorte, clientesFiscales, catalogoFiscal, onAddFiscal, onUpdFiscal, gpsSin, gpsResp, onUpdateCP, checadas, gpsKm, cargasComb, mantenimientos, trips, inspections, vehicles, drivers, expenses, outsourced, razones, clients, providers, schedule, instructions, instant, socios, distributions, tarifario, onAdd, onUpdate, onDelete, onAddIns, onSaveExpenses, onAddOut, onUpdateOut, onDeleteOut, onSaveVehicles, onSaveDrivers, onSaveRazones, onSaveClients, onSaveProviders, onUpdateInstant, onAddStatusRequest, onResolveInspection, onDeleteInspection, onSaveSocios, onAddDistribution, onUpdDistribution, onUpsertTarifa, onUpdTarifa, saveTarifario, onDeleteTarifa, onLogout, verPrueba, nPrueba, onToggleVerPrueba, noJuntar, onJuntarClientes, onNoJuntar }) {
   const esOp = rol === "operaciones";
   const [tab, setTab] = useState(esOp ? "midia" : "dashboard");
   const activeIssues = inspections.filter(i => i.issues && !i.resolved).length;
@@ -6586,7 +6789,8 @@ function AdminApp({ rol = "admin", quien, cartasPorte, clientesFiscales, catalog
         {tab === "odometro" && <AdminOdometro trips={trips} vehicles={vehicles} onSaveVehicles={onSaveVehicles} />}
         {tab === "inspecciones" && <div className="ap"><div className="stitle">Inspecciones Físico-Mecánicas</div><InspectionsView inspections={inspections} vehicles={vehicles} drivers={drivers} onResolve={onResolveInspection} onDelete={onDeleteInspection} /></div>}
         {tab === "disponib" && <CoordAvailability vehicles={vehicles} drivers={drivers} schedule={schedule} instant={instant} onUpdateInstant={onUpdateInstant} onAddStatusRequest={onAddStatusRequest} />}
-        {tab === "config" && !esOp && <AdminConfig trips={trips} vehicles={vehicles} drivers={drivers} clients={clients} providers={providers} razones={razones} onSaveVehicles={onSaveVehicles} onSaveDrivers={onSaveDrivers} onSaveClients={onSaveClients} onSaveProviders={onSaveProviders} onSaveRazones={onSaveRazones} />}
+        {tab === "config" && !esOp && <AdminConfig trips={trips} vehicles={vehicles} drivers={drivers} clients={clients} providers={providers} razones={razones} onSaveVehicles={onSaveVehicles} onSaveDrivers={onSaveDrivers} onSaveClients={onSaveClients} onSaveProviders={onSaveProviders} onSaveRazones={onSaveRazones}
+          outsourced={outsourced} tarifario={tarifario} noJuntar={noJuntar} onJuntarClientes={onJuntarClientes} onNoJuntar={onNoJuntar} />}
       </div>
     </div>
   );
@@ -6610,6 +6814,7 @@ export default function App() {
   const [socios, setSocios] = useState([]);
   const [distributions, setDistributions] = useState([]);
   const [tarifario, setTarifario] = useState([]);
+  const [noJuntar, setNoJuntar] = useState([]);   // grupos de clientes marcados "No son el mismo"
   const [gpsKm, setGpsKm] = useState([]);           // foto diaria del GPS (bot)
   const [cargasComb, setCargasComb] = useState([]);  // cargas Edenred (bot)
   const [checadasAll, setChecadas] = useState([]);    // checador de choferes
@@ -6678,6 +6883,7 @@ export default function App() {
             listen("tr:cartas_porte", v => setCartasPorte(v || []), []),
             listen("tr:clientes_fiscales", v => setClientesFiscales(v || []), []),
             listen("tr:catalogo_fiscal", v => setCatalogoFiscal(v || []), []),
+            listen("tr:clientes_no_juntar", v => setNoJuntar(v || []), []),
             listen("tr:gps_sin_servicio", v => setGpsSin(v || {}), {}),
             listen("tr:gps_respuestas", v => setGpsResp(v || []), []),
           ]),
@@ -6758,7 +6964,8 @@ export default function App() {
   const conCliente = x => (x?.client ? { ...x, client: nombreCliente(x.client, clients, tripsAll) } : x);
   const addTrip = t => T.add(conCliente(t));
   const addChecada = CH.add;
-  const updTrip = (id, p) => T.upd(id, conCliente(p));
+  // Si alguien pone el cliente a mano, ya quedó confirmado (el chofer lo había escrito y no estaba en el catálogo)
+  const updTrip = (id, p) => T.upd(id, p && typeof p === "object" && "client" in p ? { ...conCliente(p), clientePorConfirmar: false } : conCliente(p));
   const delTrip = T.del;
   const addIns = INS.add;
   const delIns = INS.del;
@@ -6804,6 +7011,41 @@ export default function App() {
     const entry = { id: existing?.id || genId(), clientName, origin, destination, unidad: existing ? existing.unidad || "" : unidad, base, extras: extras || [], lastUpdated: today(), history: [...(existing?.history||[]).slice(-9), { date: today(), base, extras }] };
     return existing ? prev.map(t => t.id === entry.id ? entry : t) : [...prev, entry];
   }, []).then(done); };
+
+  // ── Juntar clientes repetidos ──
+  // Cambia en el documento fresco (transacción) y solo escribe si algo cambió.
+  const txCambiar = async (k, fn) => {
+    const ref = doc(db, "tc", sk(k));
+    try {
+      return await runTransaction(db, async tx => {
+        const snap = await tx.get(ref);
+        const cur = snap.exists() ? snap.data().v : null;
+        if (!Array.isArray(cur)) return 0;
+        const r = fn(cur);
+        if (!r || !r.n) return 0;
+        tx.set(ref, { v: r.next, t: Date.now() });
+        return r.n;
+      });
+    } catch (e) { avisoError(k, e); return -1; }
+  };
+  const juntarClientes = async (nombres, canon) => {
+    canon = limpiaNombre(canon);
+    const nCat = await txCambiar("tr:clients", lista => unirEnCatalogo(lista, nombres, canon));
+    if (nCat < 0) return;
+    // 2) Todo lo que guarda el nombre del cliente
+    const nTrips = await txCambiar("tr:trips", l => renombrarCliente(l, "client", nombres, canon));
+    const nOut = await txCambiar("tr:outsourced", l => renombrarCliente(l, "client", nombres, canon));
+    const nProg = await txCambiar("tr:programados", l => renombrarCliente(l, "client", nombres, canon));
+    const nSch = await txCambiar("tr:schedule", l => renombrarCliente(l, "client", nombres, canon));
+    const nIns = await txCambiar("tr:instructions", l => renombrarCliente(l, "client", nombres, canon));
+    const nTar = await txCambiar("tr:tarifario", l => renombrarTarifas(l, nombres, canon));
+    const fallo = [nTrips, nOut, nProg, nSch, nIns, nTar].some(n => n < 0);
+    alert(`${fallo ? "⚠️ Quedó a medias (revisa tu conexión y vuelve a juntarlos)." : "✅ Listo."}\n\nCliente: ${canon}\n` +
+      `• ${Math.max(nTrips, 0)} servicio(s)${nOut > 0 ? `, ${nOut} tercerizado(s)` : ""}${nTar > 0 ? `, ${nTar} tarifa(s)` : ""}${nProg > 0 ? `, ${nProg} programado(s)` : ""} cambiados\n` +
+      `• Los otros nombres quedaron guardados: si alguien lo vuelve a escribir así, se reconoce solo.`);
+  };
+  const noSonElMismo = nombres => txDoc("tr:clientes_no_juntar", a => [...new Set([...(a || []), firmaGrupo(nombres)])], [])
+    .then(r => { if (r) setNoJuntar(r); });
 
   if (loading) return (
     <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -6874,6 +7116,7 @@ export default function App() {
       onSaveSocios={saveSocios} onAddDistribution={addDistribution} onUpdDistribution={updDistribution}
       onUpsertTarifa={upsertTarifa} onUpdTarifa={TAR.upd} saveTarifario={saveTarifario} onDeleteTarifa={delTarifa}
       onResolveInspection={resolveInspection} onDeleteInspection={delIns} onLogout={() => signOut(auth)}
-      verPrueba={verPrueba} nPrueba={nPrueba} onToggleVerPrueba={() => setVerPrueba(p => !p)} /></>
+      verPrueba={verPrueba} nPrueba={nPrueba} onToggleVerPrueba={() => setVerPrueba(p => !p)}
+      noJuntar={noJuntar} onJuntarClientes={juntarClientes} onNoJuntar={noSonElMismo} /></>
   );
 }
