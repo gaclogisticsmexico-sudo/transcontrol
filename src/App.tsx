@@ -4268,8 +4268,8 @@ function GrupoClientes({ grupo, razones, manual, onJuntar, onDescartar }) {
   );
 }
 
-function JuntarClientes({ trips, outsourced, tarifario, clients, razones, noJuntar, onJuntar, onNoJuntar }) {
-  const [abierto, setAbierto] = useState(false);
+function JuntarClientes({ trips, outsourced, tarifario, clients, razones, noJuntar, onJuntar, onNoJuntar, abiertoInicial = false }) {
+  const [abierto, setAbierto] = useState(abiertoInicial);
   const [q, setQ] = useState("");
   const lista = useMemo(() => nombresDeClientes({ trips, outsourced, tarifario, clients }), [trips, outsourced, tarifario, clients]);
   const grupos = useMemo(() => gruposParecidos(lista, noJuntar), [lista, noJuntar]);
@@ -6723,7 +6723,7 @@ function AdminApp({ rol = "admin", quien, cartasPorte, clientesFiscales, catalog
     { id: "gastos", l: "🔍 Análisis gastos" },
     { id: "viajes", l: "🚛 Viajes" },
     { id: "complementos", l: `📋 Complementos${trips.filter(t=>t.metodoPago==="PPD"&&t.billingStatus==="facturado").length > 0 ? ` (${trips.filter(t=>t.metodoPago==="PPD"&&t.billingStatus==="facturado").length})` : ""}` },
-    { id: "clientes", l: "🤝 Clientes" }, { id: "fiscales", l: "🧾 Datos fiscales" }, { id: "tercerizados", l: "🔗 Tercerizados" }, { id: "cuentas-prov", l: "🚛 C. Proveedor" },
+    { id: "clientes", l: "🤝 Clientes" }, { id: "fiscales", l: "🧾 Datos fiscales" }, { id: "repetidos", l: "🔀 Clientes repetidos" }, { id: "tercerizados", l: "🔗 Tercerizados" }, { id: "cuentas-prov", l: "🚛 C. Proveedor" },
     { id: "financiero", l: "💰 Financiero" }, { id: "conductores", l: "👤 Conductores" },
     { id: "unidades", l: "🚚 Unidades" },
     { id: "odometro", l: "🛣️ Odómetro" },
@@ -6732,7 +6732,7 @@ function AdminApp({ rol = "admin", quien, cartasPorte, clientesFiscales, catalog
   ];
   // Operaciones: lo del dia a dia, sin Panel/Dashboard (utilidad), Socios,
   // Forecast, Análisis de gastos, Financiero ni Config (razones, catálogos)
-  const PESTANAS_OP = ["midia", "viajes", "pendientes", "complementos", "clientes", "fiscales", "tercerizados", "cuentas-prov",
+  const PESTANAS_OP = ["midia", "viajes", "pendientes", "complementos", "clientes", "fiscales", "repetidos", "tercerizados", "cuentas-prov",
     "tarifario", "checador", "flota", "conductores", "unidades", "inspecciones", "disponib"];
   const tabs = esOp ? todas.filter(t => PESTANAS_OP.includes(t.id)) : todas;
 
@@ -6777,6 +6777,10 @@ function AdminApp({ rol = "admin", quien, cartasPorte, clientesFiscales, catalog
         {tab === "gastos" && !esOp && <AdminGastosAnalisis trips={trips} expenses={expenses} outsourced={outsourced} />}
         {tab === "viajes" && <AdminViajes trips={trips} gpsKm={gpsKm} cargasComb={cargasComb} vehicles={vehicles} drivers={drivers} razones={razones} clients={clients} onUpdate={onUpdate} onDelete={onDelete} onAdd={onAdd} tarifario={tarifario} onUpsertTarifa={onUpsertTarifa} />}
         {tab === "complementos" && <AdminComplementos trips={trips} onUpdate={onUpdate} />}
+        {tab === "repetidos" && onJuntarClientes && <div>
+          <div className="tsm txt2 mb8">Clientes que se escribieron de varias formas. Al juntarlos se cambia el nombre en servicios, tercerizados, tarifario y catálogo, y la forma mal escrita se aprende: la próxima vez se reconoce sola.</div>
+          <JuntarClientes trips={trips} outsourced={outsourced} tarifario={tarifario} clients={clients} razones={razones}
+            noJuntar={noJuntar} onJuntar={onJuntarClientes} onNoJuntar={onNoJuntar} abiertoInicial /></div>}
         {tab === "fiscales" && <DatosFiscales clientesFiscales={clientesFiscales} catalogoFiscal={catalogoFiscal} clients={clients} razones={razones}
           quien={quien} onAddFiscal={onAddFiscal} onUpdFiscal={onUpdFiscal} onSaveClients={onSaveClients} />}
         {tab === "clientes" && <AdminClientes trips={trips} razones={razones} vehicles={vehicles} cartasPorte={cartasPorte}
