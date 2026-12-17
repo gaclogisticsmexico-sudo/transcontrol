@@ -295,6 +295,41 @@ body{background:var(--bg);color:var(--txt);font-family:'Barlow',sans-serif;font-
 .tercerizado-split{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
 @media(max-width:640px){.tercerizado-split{grid-template-columns:1fr}}
 .split-box{background:var(--bg3);border:1px solid var(--border);border-radius:var(--r);padding:12px}
+/* ═══ Admin en el celular (17-dic-2026). Alan: "llevar los paneles desde el celular es un relajo".
+   Las 23 pestañas de arriba se cambian por una barra abajo (4 de diario + "Más" con cuadrícula).
+   Todo en @media: en la PC no cambia nada. */
+.nm-barra,.nm-fondo{display:none}
+@media(max-width:760px){
+.adm-tabs-pc{display:none}
+.adm-cont{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+.adm-raiz .hdr{padding-top:calc(10px + env(safe-area-inset-top));gap:8px}
+.adm-raiz .hdr .logo{font-size:18px}
+.adm-raiz .hdr .btn-sm{min-height:36px}
+.nm-barra{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:120;background:var(--bg2);border-top:1px solid var(--border);padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
+.nm-tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:54px;border:0;background:none;border-radius:12px;padding:4px 0;color:var(--txt2);font-family:'Barlow',sans-serif;cursor:pointer;-webkit-tap-highlight-color:transparent;position:relative}
+.nm-tab .nm-ico{font-size:21px;line-height:1;filter:grayscale(1);opacity:.7}
+.nm-tab .nm-txt{font-size:11px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 2px}
+.nm-tab.act{color:var(--amber)}.nm-tab.act .nm-ico{filter:none;opacity:1}.nm-tab.act .nm-txt{font-weight:800}
+.nm-num{position:absolute;top:2px;right:calc(50% - 22px);background:var(--red);color:#fff;border-radius:99px;font-size:10px;font-weight:800;padding:0 5px;line-height:16px}
+.nm-fondo{display:block;position:fixed;inset:0;z-index:130;background:rgba(0,0,0,.55)}
+.nm-hoja{position:absolute;left:0;right:0;bottom:0;max-height:85dvh;overflow:auto;overscroll-behavior:contain;background:var(--bg2);border-top:1px solid var(--border);border-radius:20px 20px 0 0;padding:8px 14px calc(18px + env(safe-area-inset-bottom))}
+.nm-asa{width:42px;height:5px;border-radius:9px;background:var(--border);margin:2px auto 12px}
+.nm-rejilla{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.nm-cuadro{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;min-height:78px;padding:10px 6px;border-radius:14px;border:1px solid var(--border);background:var(--bg3);color:var(--txt);font-family:'Barlow',sans-serif;font-size:13px;font-weight:600;cursor:pointer}
+.nm-cuadro .nm-ico{font-size:24px;line-height:1}.nm-cuadro.act{border-color:var(--amber);color:var(--amber)}
+/* Lo que se escribe a 16 px (si no, el iPhone hace zoom) y botones dedo-amigables */
+.adm-raiz input:not([type=checkbox]):not([type=radio]),.adm-raiz select,.adm-raiz textarea{font-size:16px!important}
+.adm-raiz .btn{min-height:38px}.adm-raiz .btn-sm{min-height:36px}
+/* Filtros: una sola tira que se desliza */
+.adm-raiz .pill-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.adm-raiz .pill-tabs::-webkit-scrollbar{display:none}
+.adm-raiz .pill-tab{flex:0 0 auto;white-space:nowrap;min-height:36px}
+/* Tablas: se deslizan a lo ancho con la primera columna fija */
+.adm-raiz table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.adm-raiz table th,.adm-raiz table td{white-space:nowrap}
+.adm-raiz table tr>:first-child{position:sticky;left:0;z-index:1;background:var(--bg2);box-shadow:1px 0 0 var(--border);white-space:normal;min-width:110px}
+.adm-raiz .ap{padding:12px}
+}
 `;
 
 const IC = {
@@ -6696,6 +6731,50 @@ function MiDia({ trips, outsourced, drivers, vehicles, razones, clients, tarifar
   );
 }
 
+// Barra del admin en el celular (17-dic-2026): 4 pestañas de diario abajo + "Más" con todas las demás.
+// En la PC no se ve (CSS en @media max-width 760px): allá siguen las pestañas de arriba.
+function NavMovil({ tabs, principales, tab, setTab }) {
+  const [abierto, setAbierto] = useState(false);
+  // "📋 Cierre (3)" → icono 📋, texto Cierre, número 3
+  const partes = (l) => {
+    const m = String(l).match(/^(\S+)\s+(.*?)(?:\s+\((\d+)\))?$/);
+    return m ? { ico: m[1], txt: m[2], n: m[3] } : { ico: "•", txt: l, n: undefined };
+  };
+  const barra = principales.map(id => tabs.find(t => t.id === id)).filter(Boolean);
+  const enResto = !barra.some(t => t.id === tab);
+  const ir = (id) => { setTab(id); setAbierto(false); window.scrollTo(0, 0); };
+  const actual = partes(tabs.find(t => t.id === tab)?.l || "");
+  return (
+    <>
+      <nav className="nm-barra" aria-label="Secciones">
+        {barra.map(t => { const p = partes(t.l); return (
+          <button key={t.id} type="button" className={`nm-tab ${tab === t.id ? "act" : ""}`} onClick={() => ir(t.id)}>
+            <span className="nm-ico" aria-hidden>{p.ico}</span><span className="nm-txt">{p.txt}</span>
+            {p.n && <span className="nm-num">{p.n}</span>}
+          </button>
+        ); })}
+        <button type="button" className={`nm-tab ${abierto || enResto ? "act" : ""}`} onClick={() => setAbierto(v => !v)} aria-expanded={abierto}>
+          <span className="nm-ico" aria-hidden>☰</span><span className="nm-txt">{enResto && !abierto ? actual.txt : "Más"}</span>
+        </button>
+      </nav>
+      {abierto && (
+        <div className="nm-fondo" onClick={() => setAbierto(false)}>
+          <div className="nm-hoja" role="dialog" aria-label="Más secciones" onClick={e => e.stopPropagation()}>
+            <div className="nm-asa" aria-hidden />
+            <div className="nm-rejilla">
+              {tabs.filter(t => !principales.includes(t.id)).map(t => { const p = partes(t.l); return (
+                <button key={t.id} type="button" className={`nm-cuadro ${tab === t.id ? "act" : ""}`} onClick={() => ir(t.id)}>
+                  <span className="nm-ico" aria-hidden>{p.ico}</span><span>{p.txt}{p.n ? ` (${p.n})` : ""}</span>
+                </button>
+              ); })}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 function AdminApp({ rol = "admin", quien, cartasPorte, clientesFiscales, catalogoFiscal, onAddFiscal, onUpdFiscal, gpsSin, gpsResp, onUpdateCP, checadas, gpsKm, cargasComb, mantenimientos, trips, inspections, vehicles, drivers, expenses, outsourced, razones, clients, providers, schedule, instructions, instant, socios, distributions, tarifario, onAdd, onUpdate, onDelete, onAddIns, onSaveExpenses, onAddOut, onUpdateOut, onDeleteOut, onSaveVehicles, onSaveDrivers, onSaveRazones, onSaveClients, onSaveProviders, onUpdateInstant, onAddStatusRequest, onResolveInspection, onDeleteInspection, onSaveSocios, onAddDistribution, onUpdDistribution, onUpsertTarifa, onUpdTarifa, saveTarifario, onDeleteTarifa, onLogout, verPrueba, nPrueba, onToggleVerPrueba, noJuntar, onJuntarClientes, onNoJuntar }) {
   const esOp = rol === "operaciones";
   const [tab, setTab] = useState(esOp ? "midia" : "dashboard");
@@ -6747,7 +6826,7 @@ function AdminApp({ rol = "admin", quien, cartasPorte, clientesFiscales, catalog
   };
 
   return (
-    <div>
+    <div className="adm-raiz">
       <div className="hdr">
         <div className="logo">⬡ TRANSCONTROL</div>
         <div className="flex aic gap8">
@@ -6761,8 +6840,9 @@ function AdminApp({ rol = "admin", quien, cartasPorte, clientesFiscales, catalog
           <button className="btn btn-g btn-sm" onClick={onLogout}><Ico path={IC.logout} size={14} /> Salir</button>
         </div>
       </div>
-      <div className="nav-tabs">{tabs.map(t => <button key={t.id} className={`ntab ${tab === t.id ? "act" : ""}`} onClick={() => setTab(t.id)}>{t.l}</button>)}</div>
-      <div style={{ paddingTop: 8 }}>
+      <div className="nav-tabs adm-tabs-pc">{tabs.map(t => <button key={t.id} className={`ntab ${tab === t.id ? "act" : ""}`} onClick={() => setTab(t.id)}>{t.l}</button>)}</div>
+      <NavMovil tabs={tabs} principales={["midia", "viajes", "pendientes", "clientes"]} tab={tab} setTab={setTab} />
+      <div className="adm-cont" style={{ paddingTop: 8 }}>
         {tab === "midia" && <MiDia trips={trips} outsourced={outsourced} drivers={drivers} vehicles={vehicles} razones={razones}
           clients={clients} tarifario={tarifario} cartasPorte={cartasPorte} gpsSin={gpsSin} gpsResp={gpsResp} quien={quien}
           onUpdate={onUpdate} onUpsertTarifa={onUpsertTarifa} onUpdateCP={onUpdateCP} onUpdateOut={onUpdateOut} irA={setTab} />}
