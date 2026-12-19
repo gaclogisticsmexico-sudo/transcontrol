@@ -330,6 +330,34 @@ body{background:var(--bg);color:var(--txt);font-family:'Barlow',sans-serif;font-
 .adm-raiz table tr>:first-child{position:sticky;left:0;z-index:1;background:var(--bg2);box-shadow:1px 0 0 var(--border);white-space:normal;min-width:110px}
 .adm-raiz .ap{padding:12px}
 }
+/* ═══ Viajes compactos (18-dic-2026). Alan: "que los pedidos nazcan contraídos y al darles clic se expandan".
+   Cerrado: ruta, fecha, total, cliente, chofer, estado y cobranza, y el botón del siguiente paso (el mismo de la
+   tarjeta: poner subtotal o abrir la cobranza). Abierto: la tarjeta de siempre con el resumen pegado abajo de la
+   cabecera. En la PC no existe. */
+.tc-pp-res,.tc-pp-sig{display:none}
+@media(max-width:760px){
+.tc-pp{padding:0!important}
+.tc-pp-res{display:grid;grid-template-columns:48px minmax(0,1fr) 16px;gap:10px;align-items:center;width:100%;padding:12px;border:0;background:var(--bg2);border-radius:var(--r);text-align:left;font-family:'Barlow',sans-serif;color:var(--txt);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.tc-pp-mini{width:48px;height:48px;border-radius:10px;background:var(--bg3);border:1px solid var(--border);display:grid;place-items:center;font-size:22px}
+.tc-pp-datos{display:flex;flex-direction:column;gap:3px;min-width:0}
+.tc-pp-fila1{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:12px;color:var(--txt2)}
+.tc-pp-fila1 b{font-size:16px;font-weight:800;color:var(--green);white-space:nowrap}
+.tc-pp-ruta{font-weight:700;font-size:15px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tc-pp-quien{font-size:13px;color:var(--txt2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tc-pp-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
+.tc-pp-chips .badge{font-size:10.5px}
+.tc-pp-flecha{font-size:11px;color:var(--txt2);text-align:center}
+.tc-pp-sig{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:0 12px 12px 70px}
+.tc-pp-sig .btn{min-height:42px;font-size:15px}
+.tc-pp-sig span{font-size:13.5px;color:var(--txt2)}
+.tc-pp:not(.abierto)>:not(.tc-pp-res):not(.tc-pp-sig){display:none!important}
+.tc-pp.abierto>.tc-pp-sig{display:none}
+.tc-pp.abierto>.tc-pp-res{position:sticky;top:calc(59px + env(safe-area-inset-top));z-index:5;border-bottom:1px solid var(--border);border-radius:var(--r) var(--r) 0 0}
+.tc-pp.abierto>:not(.tc-pp-res):not(.tc-pp-sig){margin-left:12px;margin-right:12px}
+.tc-pp.abierto>:nth-child(3){margin-top:10px}
+.tc-pp.abierto>:last-child{margin-bottom:12px}
+.tc-pp.abierto .tc-rep{display:none!important}
+}
 `;
 
 const IC = {
@@ -3330,6 +3358,14 @@ function AdminViajes({ trips, gpsKm, cargasComb, vehicles, drivers, razones, cli
   const [showForm, setShowForm] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
   const [delTripId, setDelTripId] = useState(null);
+  // Celular: cada viaje nace chico; lo que abriste sigue abierto al recargar (en la PC no cambia nada).
+  const [plegAbiertos, setPlegAbiertos] = useState(() => { try { return new Set(JSON.parse(sessionStorage.getItem("tc-viajes-abiertos") || "[]")); } catch { return new Set(); } });
+  const plegar = (id, abrir) => setPlegAbiertos(s => {
+    const n = new Set(s);
+    if (abrir ?? !n.has(id)) n.add(id); else n.delete(id);
+    try { sessionStorage.setItem("tc-viajes-abiertos", JSON.stringify([...n])); } catch { /* nada */ }
+    return n;
+  });
   const setF = k => e => setFilt(p => ({ ...p, [k]: e.target.value }));
   const gd = id => drivers.find(d => d.id === id); const gv = id => vehicles.find(v => v.id === id);
   const clientList = [...new Set(trips.map(t => t.client).filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -3419,8 +3455,32 @@ function AdminViajes({ trips, gpsKm, cargasComb, vehicles, drivers, razones, cli
             const te = (t.tripExpenses || []).reduce((s, e) => s + (Number(e.amount) || 0), 0);
             const legs = t.legs || [];
             const allDriverNames = [d?.name || "—", ...legs.map(l => l.driverName || gd(l.driverId)?.name || "—")].filter((n, i, a) => a.indexOf(n) === i);
+            const ab = plegAbiertos.has(t.id);
+            const bs = t.billingStatus || "sin_facturar";
             return (
-              <div key={t.id} className="card">
+              <div key={t.id} className={`card tc-pp${ab ? " abierto" : ""}`}>
+                {/* Solo en el celular: el viaje cerrado (CSS "Viajes compactos"). */}
+                <button type="button" className="tc-pp-res" aria-expanded={ab} onClick={() => plegar(t.id)}>
+                  <span className="tc-pp-mini" aria-hidden>{t.tripStatus === "en_ruta" ? "🚚" : t.tripStatus === "en_patio" || t.retiro ? "📦" : "🚛"}</span>
+                  <span className="tc-pp-datos">
+                    <span className="tc-pp-fila1"><span>{fmtDate(t.date)}{t.docNum ? ` · ${t.docNum}` : ""}</span>{t.amount ? <b>{fmt$(t.sinFactura ? t.amount : totalTrip(t))}</b> : <span>sin monto</span>}</span>
+                    <span className="tc-pp-ruta">{t.origin} → {t.destination}</span>
+                    <span className="tc-pp-quien">{[t.client, allDriverNames.join(" / "), v?.plates].filter(Boolean).join(" · ")}</span>
+                    <span className="tc-pp-chips">
+                      <TripStatusBadge t={t} /><BillingBadge v={bs} mp={t.metodoPago} />
+                      {legs.length > 0 && <span className="badge ba">🔄 {legs.length + 1} tramos</span>}
+                      <TripFlags t={t} razones={razones} />
+                    </span>
+                  </span>
+                  <span className="tc-pp-flecha" aria-hidden>{ab ? "▲" : "▼"}</span>
+                </button>
+                {/* El siguiente paso: los mismos botones de la tarjeta (subtotal o cobranza), ya abierta. */}
+                <div className="tc-pp-sig">
+                  {t.tripStatus === "cancelado" ? <span>✖ Viaje cancelado</span>
+                    : !t.amount ? <button className="btn btn-a btn-sm" onClick={() => { plegar(t.id, true); setEditAmt(p => ({ ...p, [t.id]: String(t.amount || "") })); }}>+ Poner subtotal</button>
+                    : bs !== "pagado" ? <button className="btn btn-g btn-sm" onClick={() => { plegar(t.id, true); setExpandedId(t.id); }}>💰 Cobranza</button>
+                    : <span>✅ Cobrado</span>}
+                </div>
                 <div className="flex aic jb mb8 wrap gap4">
                   <div className="flex gap4 aic wrap">
                     <span className="tsm txt2">{fmtDate(t.date)}</span>
@@ -3452,7 +3512,7 @@ function AdminViajes({ trips, gpsKm, cargasComb, vehicles, drivers, razones, cli
                   )}
                 </div>
                 {editTripId === t.id && <TripBaseEditor t={t} trips={trips} drivers={drivers} vehicles={vehicles} razones={razones} clients={clients} onUpdate={onUpdate} onDone={() => setEditTripId(null)} />}
-                <div style={{ fontWeight: 700, marginBottom: 4 }}>{t.origin} → {t.destination}</div>
+                <div className="tc-rep" style={{ fontWeight: 700, marginBottom: 4 }}>{t.origin} → {t.destination}</div>
                 <div className="flex gap8 wrap tsm txt2 mb6">
                   {t.client && <span>🤝 {t.client}</span>}
                   {t.docNum && <span>📄 {t.docNum}</span>}{t.invoiceNumber && <span>🧾 {t.invoiceNumber}</span>}
