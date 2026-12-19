@@ -24,6 +24,9 @@ class ErrorBoundary extends React.Component {
   }
 }
 
+// Service worker (public/sw.js): con él la app se puede instalar en el celular. No guarda caché.
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => null);
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <ErrorBoundary>
