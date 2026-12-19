@@ -84,9 +84,9 @@ const USUARIOS = {
   "edgar@transcontrol.com":        { rol: "chofer", nombre: "Edgar Sebastian Garcia Hernandez", id: "d2" },
   "tonatiuh@transcontrol.com":     { rol: "chofer", nombre: "Tonatiuh Sanchez Lopez",           id: "d3" },
   "crisoperador@transcontrol.com": { rol: "chofer", nombre: "Cristian Ramos Garcia",            id: "d4" },
-  // Operaciones (28-oct-2026): lleva todo el flujo de servicios de ambas razones
-  // sociales, sin utilidades, socios ni gastos generales (vista AdminApp rol="operaciones")
-  "alanfranco376@gmail.com":       { rol: "operaciones", nombre: "Franco" },
+  // Operaciones (rol="operaciones": flujo de servicios sin utilidades, socios ni
+  // gastos generales). Franco tuvo este rol del 28-oct al 18-dic-2026; se le quito
+  // al terminar su relacion con GACS (su correo ya no entra: se cierra la sesion).
 };
 // Lo que el rol de operaciones NO lee (ni se descarga): reparto de socios,
 // gastos generales y cargas de diesel (con ellas se calcula el margen por viaje)
