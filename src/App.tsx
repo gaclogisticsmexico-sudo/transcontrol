@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo, Fragment, lazy, Suspense } from "
 import { calcularDisponibilidad } from "./disponibilidad.js";
 import { porAprobar } from "./porAprobar.js";
 import { TEMA_ADMIN } from "./temaAdmin.js";
+import { TimbrarFactura, TimbrarComplemento } from "./Timbrar.jsx";
 const RecorridoGps = lazy(() => import("./RecorridoGps.jsx")); // trae el mapa: solo se baja al abrirlo
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from "recharts";
 import { initializeApp } from "firebase/app";
@@ -6527,11 +6528,12 @@ function cfdisParaServicio(t, cartasPorte, vehicles, trips) {
 const GRUPOS_APROBAR = [
   ["ligar", "Facturas y cartas porte por ligar", "Ya encontré a qué servicio corresponden."],
   ["monto", "Servicios sin monto", "Te propongo el precio que ya se cobra en esa ruta."],
-  ["facturar", "Listos para facturar", "Ya tienen monto. Se timbran por el bot de WhatsApp."],
-  ["complemento", "Pagos sin complemento", "El cliente ya pagó una factura PPD y no aparece su complemento."],
+  ["facturar", "Listos para facturar", "Ya tienen monto. Ves la factura completa antes de timbrarla."],
+  ["complemento", "Pagos sin complemento", "El cliente ya pagó una factura PPD. Reviso en Facturama si ya existe antes de timbrar."],
   ["vencida", "Cobranza vencida", "Más de 30 días. A ningún cliente se le escribe solo."],
 ];
-function BandejaAprobar({ tareas, trips, vehicles, tarifario, quien, onUpdate, onUpdateCP, onUpsertTarifa, irA, resumen, verFacturar }) {
+function BandejaAprobar({ tareas, trips, vehicles, tarifario, quien, onUpdate, onUpdateCP, onUpsertTarifa, irA, resumen, verFacturar, cartasPorte }) {
+  const [timbrando, setTimbrando] = useState(null); // copia de la tarea: al timbrar desaparece de la lista
   const [ocupado, setOcupado] = useState("");
   const [editando, setEditando] = useState("");
   const [todas, setTodas] = useState({});
@@ -6554,8 +6556,8 @@ function BandejaAprobar({ tareas, trips, vehicles, tarifario, quien, onUpdate, o
       monto: () => [`${x.cliente} · ${x.viaje.origin} → ${x.viaje.destination}`, `${fmtDate(x.fecha)} · ${modeloUnidad(x.viaje, vehicles) || "sin unidad"} · ${x.porque}${x.previo ? ` (${fmtDate(x.previo)})` : ""}`,
         <><button className="btn btn-g btn-sm" onClick={() => setEditando(editando === x.id ? "" : x.id)}>Otro monto</button>
           <button className="btn btn-a btn-sm" disabled={!!ocupado} onClick={() => usarMonto(x)}>{ocupado === x.id ? "Guardando…" : `Usar ${fmt$(x.monto)}`}</button></>],
-      facturar: () => [x.cliente, `${n} servicio${n === 1 ? "" : "s"}, el más antiguo del ${fmtDate(x.fecha)} · sin IVA`, <button className="btn btn-g btn-sm" onClick={verFacturar}>Ver servicios</button>],
-      complemento: () => [x.cliente, `${n} servicio${n === 1 ? "" : "s"} · ${[...new Set(x.servicios.map(t => t.invoiceNumber).filter(Boolean))].map(f => "factura " + f).join(", ") || "sin folio de factura"}`, <button className="btn btn-g btn-sm" onClick={() => irA("complementos")}>Ver complementos</button>],
+      facturar: () => [x.cliente, `${n} servicio${n === 1 ? "" : "s"}, el más antiguo del ${fmtDate(x.fecha)} · sin IVA`, <><button className="btn btn-g btn-sm" onClick={verFacturar}>Ver servicios</button><button className="btn btn-a btn-sm" onClick={() => setTimbrando(x)}>Facturar</button></>],
+      complemento: () => [x.cliente, `${n} servicio${n === 1 ? "" : "s"} · ${[...new Set(x.servicios.map(t => t.invoiceNumber).filter(Boolean))].map(f => "factura " + f).join(", ") || "sin folio de factura"}`, <button className="btn btn-a btn-sm" onClick={() => setTimbrando(x)}>Revisar</button>],
       vencida: () => [x.cliente, `${n} servicio${n === 1 ? "" : "s"}, el más antiguo de hace ${daysSince(x.fecha)} días`, <button className="btn btn-g btn-sm" onClick={() => irA("clientes")}>Ver cuenta</button>],
     }[x.tipo]();
     return (
@@ -6567,8 +6569,14 @@ function BandejaAprobar({ tareas, trips, vehicles, tarifario, quien, onUpdate, o
       </div>
     );
   };
-  if (!tareas.length) return <div className="card"><div className="txt2" style={{ textAlign: "center", padding: 20 }}>No hay nada por aprobar.</div></div>;
+  const token = () => auth.currentUser?.getIdToken() ?? Promise.resolve("");
+  const ventana = timbrando && (timbrando.tipo === "facturar"
+    ? <TimbrarFactura tarea={timbrando} {...{ token, cartasPorte, onUpdate, irA }} cerrar={() => setTimbrando(null)}
+        ligar={(r, servicios) => ligarFacturaAViajes(r, servicios, { trips, onUpdate, onUpdateCP, quien })} />
+    : <TimbrarComplemento tarea={timbrando} token={token} hoy={today()} onUpdate={onUpdate} cerrar={() => setTimbrando(null)} />);
+  if (!tareas.length) return <>{ventana}<div className="card"><div className="txt2" style={{ textAlign: "center", padding: 20 }}>No hay nada por aprobar.</div></div></>;
   return (
+    <>{ventana}
     <div className="pa-lista">
       {GRUPOS_APROBAR.map(([tipo, titulo, ayuda]) => {
         const l = tareas.filter(t => t.tipo === tipo);
@@ -6585,7 +6593,7 @@ function BandejaAprobar({ tareas, trips, vehicles, tarifario, quien, onUpdate, o
           </Fragment>
         );
       })}
-    </div>
+    </div></>
   );
 }
 
@@ -6688,7 +6696,7 @@ function MiDia({ trips, outsourced, drivers, vehicles, razones, clients, tarifar
         {filtro("cobrar", "Por cobrar", complemento.length + porCobrarPUE.length + efectivo.length)}
       </div>
 
-      {vista === "aprobar" && <BandejaAprobar tareas={aprobar} {...{ trips, vehicles, tarifario, quien, onUpdate, onUpdateCP, onUpsertTarifa, irA, resumen }} verFacturar={() => setVista("facturar")} />}
+      {vista === "aprobar" && <BandejaAprobar tareas={aprobar} {...{ trips, vehicles, tarifario, quien, onUpdate, onUpdateCP, onUpsertTarifa, irA, resumen, cartasPorte }} verFacturar={() => setVista("facturar")} />}
 
       {tarjeta({ titulo: "Servicios que subieron los choferes y les falta algo", n: aMedias.length, color: "var(--amber)", clave: "captura", children: (<>
         {enRuta.length > 0 && <div className="tsm txt2 mb8">En ruta ahorita: {enRuta.map(t => `${String(t.driverName || "").split(" ")[0]} (${t.client || "?"})`).join(", ")}</div>}
