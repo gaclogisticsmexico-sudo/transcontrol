@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo, Fragment } from "react";
+import { calcularDisponibilidad } from "./disponibilidad.js";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from "recharts";
 import { initializeApp } from "firebase/app";
 import { initializeFirestore, doc, getDoc, setDoc, deleteDoc, onSnapshot, runTransaction } from "firebase/firestore";
@@ -1952,127 +1953,96 @@ function InspectionsView({ inspections, vehicles, drivers, onResolve, onDelete }
 }
 
 // Coordinator availability with INSTANT toggle
-function CoordAvailability({ vehicles, drivers, schedule, instant, onUpdateInstant, onAddStatusRequest }) {
+const DISP_BADGE = {
+  servicio: ["br", "En servicio"], manual: ["br", "Ocupado"], horario: ["br", "Programado"],
+  chofer: ["ba", "Con chofer"], fuera: ["ba", "Fuera de base"], taller: ["ba", "Taller / oficina"],
+  espera: ["bg", "En espera"], libre: ["bg", "Libre"], fin: ["bb", "Terminó"], sinchecar: ["bb", "Sin checar"],
+};
+const DISP_OCUPADO = new Set(["servicio", "manual", "horario", "chofer", "fuera", "taller"]);
+
+function CoordAvailability({ vehicles, drivers, schedule, instant, onUpdateInstant, onAddStatusRequest, trips, estados, gpsPos, checadas }) {
   const td = today();
+  const [ahora, setAhora] = useState(Date.now());
+  useEffect(() => { const i = setInterval(() => setAhora(Date.now()), 60000); return () => clearInterval(i); }, []);
+  const vs = vehicles.filter(v => v.active), ds = drivers.filter(d => d.active && !d.prueba);
   const schedSlots = schedule.filter(s => s.date === td);
-  const schedBusyV = schedSlots.map(s => s.vehicleId);
-  const schedBusyD = schedSlots.map(s => s.driverId);
-  const freeV = instant.freeV || []; const freeD = instant.freeD || [];
-  const instV = instant.vehicles || []; const instD = instant.drivers || [];
+  const auto = calcularDisponibilidad({ vehicles: vs, drivers: ds, trips, estados, gpsPos, checadas, freeAt: instant.freeAt, hoy: td, ahora: ahora / 1000 });
+  const hhmm = seg => new Date(seg * 1000).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Mexico_City" });
 
-  // A unit is BUSY if: (in instant OR in schedule) AND not force-freed
-  const isBusyV = id => (instV.includes(id) || schedBusyV.includes(id)) && !freeV.includes(id);
-  const isBusyD = id => (instD.includes(id) || schedBusyD.includes(id)) && !freeD.includes(id);
-
-  // Binary toggle: if busy → make free; if free → make busy
-  const toggleV = id => {
-    let u;
-    if (isBusyV(id)) {
-      // Make free: remove from instant, add to freeV if needed to override schedule
-      const newInst = instV.filter(x => x !== id);
-      const newFreeV = schedBusyV.includes(id) ? [...new Set([...freeV, id])] : freeV.filter(x => x !== id);
-      u = { ...instant, vehicles: newInst, freeV: newFreeV };
-    } else {
-      // Make busy: remove from freeV, add to instant
-      const newFreeV = freeV.filter(x => x !== id);
-      const newInst = [...new Set([...instV, id])];
-      u = { ...instant, vehicles: newInst, freeV: newFreeV };
-    }
-    onUpdateInstant(u);
+  // Un servicio en ruta manda; luego lo puesto a mano, el horario y al final lo demás
+  const estadoDe = (id, a, lista, libres, campo) => {
+    if (a.estado === "servicio") return a;
+    if ((instant[lista] || []).includes(id) && !(instant[libres] || []).includes(id)) return { ...a, estado: "manual", detalle: "Ocupado manualmente" };
+    const slot = schedSlots.find(s => s[campo] === id);
+    if (slot && !(instant[libres] || []).includes(id)) return { ...a, estado: "horario", detalle: `📅 ${slot.startTime}–${slot.endTime}${slot.client ? ` · ${slot.client}` : ""}` };
+    return a;
   };
-  const toggleD = id => {
-    let u;
-    if (isBusyD(id)) {
-      const newInst = instD.filter(x => x !== id);
-      const newFreeD = schedBusyD.includes(id) ? [...new Set([...freeD, id])] : freeD.filter(x => x !== id);
-      u = { ...instant, drivers: newInst, freeD: newFreeD };
-    } else {
-      const newFreeD = freeD.filter(x => x !== id);
-      const newInst = [...new Set([...instD, id])];
-      u = { ...instant, drivers: newInst, freeD: newFreeD };
-    }
-    onUpdateInstant(u);
+  // Liberar guarda la HORA: lo que empiece después vuelve a ocupar solo
+  const cambiar = (id, ocupado, lista, libres, campo) => {
+    const manual = instant[lista] || [], forz = instant[libres] || [];
+    if (!ocupado) return onUpdateInstant({ ...instant, [lista]: [...new Set([...manual, id])], [libres]: forz.filter(x => x !== id) });
+    onUpdateInstant({ ...instant, [lista]: manual.filter(x => x !== id),
+      [libres]: schedSlots.some(s => s[campo] === id) ? [...new Set([...forz, id])] : forz.filter(x => x !== id),
+      freeAt: { ...(instant.freeAt || {}), [id]: new Date().toISOString() } });
+  };
+  const fila = (id, titulo, sub, e, extra, args) => {
+    const [cls, txt] = DISP_BADGE[e.estado], ocupado = DISP_OCUPADO.has(e.estado);
+    return (
+      <div key={id} className="avail-row" style={{ gap: 10, alignItems: "flex-start" }}>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontWeight: 700 }}>{titulo}</div>
+          {sub && <div className="tsm txt2">{sub}</div>}
+          {e.detalle && <div className="tsm" style={{ color: ocupado ? (cls === "br" ? "var(--red)" : "var(--amber)") : undefined }}>
+            {e.detalle}{e.desde ? ` · desde ${hhmm(e.desde)}` : ""}{e.confirmado && e.confirmado - (e.desde || 0) > 900 ? ` · confirmó ${hhmm(e.confirmado)}` : ""}</div>}
+          {extra}
+        </div>
+        <div className="flex gap4 aic wrap" style={{ justifyContent: "flex-end", flexShrink: 0 }}>
+          <span className={`badge ${cls}`}>{txt}</span>
+          <button className={`btn btn-sm ${ocupado ? "btn-gr" : "btn-r"}`} onClick={() => cambiar(id, ocupado, ...args)}>{ocupado ? "✓ Liberar" : "Ocupar"}</button>
+          {args[2] === "driverId" && botonesChofer(ds.find(d => d.id === id), ocupado)}
+        </div>
+      </div>
+    );
+  };
+  const botonesChofer = (d, busy) => {
+    const msg = encodeURIComponent(`Hola ${d.name.split(" ")[0]}, ¿en qué unidad estás o estás en espera? Contéstale al WhatsApp de GACS: *mi unidad*.`);
+    return <>
+      {onAddStatusRequest && <button className="btn btn-g btn-sm" title="Solicitar confirmación al chofer en la app"
+        onClick={() => onAddStatusRequest({
+          id: genId(), driverId: d.id, vehicleId: (instant.currentVehicle || {})[d.id] || null,
+          requestedAction: busy ? "free" : "busy",
+          message: busy ? `El coordinador solicita que confirmes que ya terminaste tu viaje y estás disponible.` : `El coordinador solicita que confirmes que estás en servicio (ocupado).`,
+          status: "pending", requestedAt: new Date().toISOString()
+        })}>📩</button>}
+      {d.phone && <a href={`https://wa.me/521${d.phone}?text=${msg}`} target="_blank" rel="noreferrer" className="btn btn-g btn-sm" title="Escribirle por WhatsApp" style={{ textDecoration: "none" }}>💬</a>}
+    </>;
   };
 
   return (
     <div className="page">
       <div className="stitle">Disponibilidad de Hoy — {fmtDate(td)}</div>
+      <div className="tsm txt2 mb16">Se llena sola con los servicios y respuestas de los choferes por WhatsApp. El GPS se actualiza cada 4 minutos.</div>
       <div className="g2 mb16">
         <div>
           <div className="stitle" style={{ fontSize: 15 }}>🚛 Unidades</div>
           <div className="card">
-            {vehicles.filter(v => v.active).map(v => {
-              const busy = isBusyV(v.id);
-              const slot = schedSlots.find(s => s.vehicleId === v.id);
-              const isInstant = instV.includes(v.id) && !freeV.includes(v.id);
-              const isForceFree = freeV.includes(v.id);
-              const isSched = schedBusyV.includes(v.id) && !freeV.includes(v.id);
-              return (
-                <div key={v.id} className="avail-row">
-                  <div>
-                    <div style={{ fontWeight: 700 }}>{v.plates}</div>
-                    <div className="tsm txt2">{v.model}</div>
-                    {isSched && slot && <div className="tsm txt2">📅 {slot.startTime}–{slot.endTime}{slot.client ? ` · ${slot.client}` : ""}</div>}
-                    {isInstant && <div className="tsm" style={{ color: "var(--red)" }}>🔴 Ocupado manualmente</div>}
-                    {isForceFree && <div className="tsm" style={{ color: "var(--green)" }}>🟢 Liberado manualmente (override horario)</div>}
-                  </div>
-                  <div className="flex gap4 aic">
-                    <span className={`badge ${busy ? "br" : "bg"}`}>{busy ? "Ocupado" : "Libre"}</span>
-                    <button className={`btn btn-sm ${busy ? "btn-gr" : "btn-r"}`} onClick={() => toggleV(v.id)}>
-                      {busy ? "✓ Liberar" : "Ocupar"}
-                    </button>
-                  </div>
-                </div>
-              );
+            {vs.map(v => {
+              const a = auto.unidades[v.id], l = a.lugar;
+              return fila(v.id, v.plates, v.model, estadoDe(v.id, a, "vehicles", "freeV", "vehicleId"), <>
+                {l?.txt && <div className="tsm txt2">📍 {l.txt} · {l.fecha === td ? l.hora : `${fmtDate(l.fecha)} ${l.hora}`}</div>}
+                {a.aMedias && <div className="tsm" style={{ color: "var(--amber)" }}>⏸️ {a.aMedias}</div>}
+                {a.sinCerrar.map((x, i) => <div key={i} className="tsm" style={{ color: "var(--amber)" }}>⚠️ Sin cerrar desde {fmtDate(x.fecha)}: {x.txt}</div>)}
+              </>, ["vehicles", "freeV", "vehicleId"]);
             })}
           </div>
         </div>
         <div>
           <div className="stitle" style={{ fontSize: 15 }}>👤 Conductores</div>
           <div className="card">
-            {drivers.filter(d => d.active).map(d => {
-              const busy = isBusyD(d.id);
-              const slot = schedSlots.find(s => s.driverId === d.id);
-              const isInstant = instD.includes(d.id) && !freeD.includes(d.id);
-              const isForceFree = freeD.includes(d.id);
-              const isSched = schedBusyD.includes(d.id) && !freeD.includes(d.id);
-              return (
-                <div key={d.id} className="avail-row">
-                  <div>
-                    <div style={{ fontWeight: 700 }}>{d.name}</div>
-                    <div className="tsm txt2">{d.license}</div>
-                    {isSched && slot && <div className="tsm txt2">📅 {slot.startTime}–{slot.endTime}</div>}
-                    {isInstant && <div className="tsm" style={{ color: "var(--red)" }}>🔴 Ocupado manualmente</div>}
-                    {isForceFree && <div className="tsm" style={{ color: "var(--green)" }}>🟢 Liberado manualmente</div>}
-                    {(instant.currentVehicle||{})[d.id] && (() => { const cv = vehicles.find(v=>v.id===(instant.currentVehicle||{})[d.id]); return cv ? <div className="tsm" style={{color:"var(--red)"}}>🚛 {cv.plates} (iniciado por chofer)</div> : null; })()}
-                  </div>
-                  <div className="flex gap4 aic wrap">
-                    <span className={`badge ${busy ? "br" : "bg"}`}>{busy ? "Ocupado" : "Libre"}</span>
-                    <button className={`btn btn-sm ${busy ? "btn-gr" : "btn-r"}`} onClick={() => toggleD(d.id)}>
-                      {busy ? "✓ Liberar" : "Ocupar"}
-                    </button>
-                    {onAddStatusRequest && (
-                      <button className="btn btn-g btn-sm" title="Solicitar confirmación al chofer"
-                        onClick={() => onAddStatusRequest({
-                          id: genId(), driverId: d.id, vehicleId: (instant.currentVehicle||{})[d.id] || null,
-                          requestedAction: busy ? "free" : "busy",
-                          message: busy ? `El coordinador solicita que confirmes que ya terminaste tu viaje y estás disponible.` : `El coordinador solicita que confirmes que estás en servicio (ocupado).`,
-                          status: "pending", requestedAt: new Date().toISOString()
-                        })}>
-                        📩
-                      </button>
-                    )}
-                    {d.phone && (() => {
-                      const msg = encodeURIComponent(`*TransControl* 🚛\nHola ${d.name}, el coordinador te solicita que abras la app y confirmes tu estado de disponibilidad.\n\n${busy ? "¿Ya terminaste tu viaje y estás disponible?" : "¿Estás actualmente en servicio?"}`);
-                      return (
-                        <a href={`https://wa.me/521${d.phone}?text=${msg}`} target="_blank" rel="noreferrer" className="btn btn-g btn-sm" title="Enviar WhatsApp al chofer" style={{ textDecoration: "none" }}>
-                          💬
-                        </a>
-                      );
-                    })()}
-                  </div>
-                </div>
-              );
+            {ds.map(d => {
+              const a = auto.choferes[d.id];
+              return fila(d.id, d.name, "", estadoDe(d.id, a, "drivers", "freeD", "driverId"),
+                a.visto ? <div className="tsm txt2">💬 Último mensaje {hhmm(a.visto)}</div> : null, ["drivers", "freeD", "driverId"]);
             })}
           </div>
         </div>
@@ -2330,7 +2300,7 @@ function CoordGastosViaje({ trips, onUpdate }) {
   );
 }
 
-function CoordApp({ vehicles, drivers, razones, clients, providers, trips, outsourced, schedule, instructions, inspections, instant, onSaveSchedule, onSaveInstructions, onUpdateInstant, onResolveInspection, onDeleteInspection, onSaveVehicles, onSaveClients, onSaveProviders, onAddOut, onUpdateOut, onDeleteOut, onUpdate, onAddStatusRequest, onLogout }) {
+function CoordApp({ estados, gpsPos, checadas, vehicles, drivers, razones, clients, providers, trips, outsourced, schedule, instructions, inspections, instant, onSaveSchedule, onSaveInstructions, onUpdateInstant, onResolveInspection, onDeleteInspection, onSaveVehicles, onSaveClients, onSaveProviders, onAddOut, onUpdateOut, onDeleteOut, onUpdate, onAddStatusRequest, onLogout }) {
   const [tab, setTab] = useState("avail");
   const pending = instructions.filter(i => !i.ack).length;
   const activeIssues = inspections.filter(i => i.issues && !i.resolved).length;
@@ -2352,7 +2322,7 @@ function CoordApp({ vehicles, drivers, razones, clients, providers, trips, outso
         <div className="flex aic gap8"><span className="badge bpu">Coordinador</span><button className="btn btn-g btn-sm" onClick={onLogout}><Ico path={IC.logout} size={14} /> Salir</button></div>
       </div>
       <div className="nav-tabs">{tabs.map(t => <button key={t.id} className={`ntab ${tab === t.id ? "act" : ""}`} onClick={() => setTab(t.id)}>{t.l}</button>)}</div>
-      {tab === "avail" && <CoordAvailability vehicles={vehicles} drivers={drivers} schedule={schedule} instant={instant} onUpdateInstant={onUpdateInstant} onAddStatusRequest={onAddStatusRequest} />}
+      {tab === "avail" && <CoordAvailability vehicles={vehicles} drivers={drivers} schedule={schedule} instant={instant} onUpdateInstant={onUpdateInstant} onAddStatusRequest={onAddStatusRequest} trips={trips} estados={estados} gpsPos={gpsPos} checadas={checadas} />}
       {tab === "sched" && <CoordSchedule vehicles={vehicles} drivers={drivers} razones={razones} schedule={schedule} instructions={instructions} onSaveSchedule={onSaveSchedule} onSaveInstructions={onSaveInstructions} />}
       {tab === "instrs" && <CoordInstructions vehicles={vehicles} drivers={drivers} razones={razones} instructions={instructions} onSaveInstructions={onSaveInstructions} />}
       {tab === "inspect" && <div className="page"><div className="stitle">Inspecciones Físico-Mecánicas</div><InspectionsView inspections={inspections} vehicles={vehicles} drivers={drivers} onResolve={onResolveInspection} onDelete={onDeleteInspection} /></div>}
@@ -6836,7 +6806,7 @@ function NavMovil({ tabs, principales, tab, setTab }) {
   );
 }
 
-function AdminApp({ rol = "admin", quien, cartasPorte, clientesFiscales, catalogoFiscal, onAddFiscal, onUpdFiscal, gpsSin, gpsResp, onUpdateCP, checadas, gpsKm, cargasComb, mantenimientos, trips, inspections, vehicles, drivers, expenses, outsourced, razones, clients, providers, schedule, instructions, instant, socios, distributions, tarifario, onAdd, onUpdate, onDelete, onAddIns, onSaveExpenses, onAddOut, onUpdateOut, onDeleteOut, onSaveVehicles, onSaveDrivers, onSaveRazones, onSaveClients, onSaveProviders, onUpdateInstant, onAddStatusRequest, onResolveInspection, onDeleteInspection, onSaveSocios, onAddDistribution, onUpdDistribution, onUpsertTarifa, onUpdTarifa, saveTarifario, onDeleteTarifa, onLogout, verPrueba, nPrueba, onToggleVerPrueba, noJuntar, onJuntarClientes, onNoJuntar }) {
+function AdminApp({ estados, gpsPos, rol = "admin", quien, cartasPorte, clientesFiscales, catalogoFiscal, onAddFiscal, onUpdFiscal, gpsSin, gpsResp, onUpdateCP, checadas, gpsKm, cargasComb, mantenimientos, trips, inspections, vehicles, drivers, expenses, outsourced, razones, clients, providers, schedule, instructions, instant, socios, distributions, tarifario, onAdd, onUpdate, onDelete, onAddIns, onSaveExpenses, onAddOut, onUpdateOut, onDeleteOut, onSaveVehicles, onSaveDrivers, onSaveRazones, onSaveClients, onSaveProviders, onUpdateInstant, onAddStatusRequest, onResolveInspection, onDeleteInspection, onSaveSocios, onAddDistribution, onUpdDistribution, onUpsertTarifa, onUpdTarifa, saveTarifario, onDeleteTarifa, onLogout, verPrueba, nPrueba, onToggleVerPrueba, noJuntar, onJuntarClientes, onNoJuntar }) {
   const esOp = rol === "operaciones";
   const [tab, setTab] = useState(esOp ? "midia" : "dashboard");
   const activeIssues = inspections.filter(i => i.issues && !i.resolved).length;
@@ -6933,7 +6903,7 @@ function AdminApp({ rol = "admin", quien, cartasPorte, clientesFiscales, catalog
         {tab === "unidades" && <AdminUnidades trips={trips} inspections={inspections} vehicles={vehicles} />}
         {tab === "odometro" && <AdminOdometro trips={trips} vehicles={vehicles} onSaveVehicles={onSaveVehicles} />}
         {tab === "inspecciones" && <div className="ap"><div className="stitle">Inspecciones Físico-Mecánicas</div><InspectionsView inspections={inspections} vehicles={vehicles} drivers={drivers} onResolve={onResolveInspection} onDelete={onDeleteInspection} /></div>}
-        {tab === "disponib" && <CoordAvailability vehicles={vehicles} drivers={drivers} schedule={schedule} instant={instant} onUpdateInstant={onUpdateInstant} onAddStatusRequest={onAddStatusRequest} />}
+        {tab === "disponib" && <CoordAvailability vehicles={vehicles} drivers={drivers} schedule={schedule} instant={instant} onUpdateInstant={onUpdateInstant} onAddStatusRequest={onAddStatusRequest} trips={trips} estados={estados} gpsPos={gpsPos} checadas={checadas} />}
         {tab === "config" && !esOp && <AdminConfig trips={trips} vehicles={vehicles} drivers={drivers} clients={clients} providers={providers} razones={razones} onSaveVehicles={onSaveVehicles} onSaveDrivers={onSaveDrivers} onSaveClients={onSaveClients} onSaveProviders={onSaveProviders} onSaveRazones={onSaveRazones}
           outsourced={outsourced} tarifario={tarifario} noJuntar={noJuntar} onJuntarClientes={onJuntarClientes} onNoJuntar={onNoJuntar} />}
       </div>
@@ -6963,6 +6933,7 @@ export default function App() {
   const [gpsKm, setGpsKm] = useState([]);           // foto diaria del GPS (bot)
   const [cargasComb, setCargasComb] = useState([]);  // cargas Edenred (bot)
   const [checadasAll, setChecadas] = useState([]);    // checador de choferes
+  const [estados, setEstados] = useState({});         // en qué unidad anda cada chofer (bot)
   const [gpsPos, setGpsPos] = useState({ v: [] });    // posicion actual de las unidades (bot)
   const [mantenimientos, setMantenimientos] = useState([]);
   const [cartasPorte, setCartasPorte] = useState([]);   // CFDI registrados por el bot (Mi día)
@@ -7022,6 +6993,7 @@ export default function App() {
           listen("tr:gps_km", v => setGpsKm(v || []), []),
           listen("tr:cargas_combustible", v => setCargasComb(v || []), []),
           listen("tr:checadas", v => setChecadas(v || []), []),
+          listen("tr:chofer_estado", v => setEstados(v || {}), {}),
           listen("tr:gps_pos", v => setGpsPos(v || { v: [] }), { v: [] }),
           listen("tr:mantenimientos", v => setMantenimientos(v || []), []),
           ...(info.rol === "chofer" ? [] : [
@@ -7236,7 +7208,7 @@ export default function App() {
   );
 
   if (vista === "coord") return (
-    <>{barra}<CoordApp vehicles={vehicles} drivers={drivers} razones={razones} clients={clients} providers={providers} trips={trips}
+    <>{barra}<CoordApp estados={estados} gpsPos={gpsPos} checadas={checadas} vehicles={vehicles} drivers={drivers} razones={razones} clients={clients} providers={providers} trips={trips}
       outsourced={outsourced} schedule={schedule} instructions={instructions} inspections={inspections} instant={instant}
       onSaveSchedule={saveSchedule} onSaveInstructions={saveInstructions}
       onUpdateInstant={updateInstant} onSaveVehicles={saveVehicles} onSaveClients={saveClients} onSaveProviders={saveProviders}
@@ -7248,7 +7220,7 @@ export default function App() {
   if (vista !== "admin" && vista !== "operaciones") return <LoginScreen />;
   const esOp = vista === "operaciones";
   return (
-    <>{barra}<AdminApp rol={vista} quien={userInfo?.nombre} cartasPorte={cartasPorte} clientesFiscales={clientesFiscales} catalogoFiscal={catalogoFiscal} onAddFiscal={CFI.add} onUpdFiscal={CFI.upd} gpsSin={gpsSin} gpsResp={gpsResp}
+    <>{barra}<AdminApp estados={estados} gpsPos={gpsPos} rol={vista} quien={userInfo?.nombre} cartasPorte={cartasPorte} clientesFiscales={clientesFiscales} catalogoFiscal={catalogoFiscal} onAddFiscal={CFI.add} onUpdFiscal={CFI.upd} gpsSin={gpsSin} gpsResp={gpsResp}
       onUpdateCP={CPO.upd} checadas={checadas} gpsKm={gpsKm} cargasComb={esOp ? [] : cargasComb} mantenimientos={mantenimientos} trips={trips} inspections={inspections} vehicles={vehicles} drivers={drivers}
       expenses={esOp ? [] : expenses} outsourced={outsourced} razones={razones} clients={clients} providers={providers}
       schedule={schedule} instructions={instructions} instant={instant}
