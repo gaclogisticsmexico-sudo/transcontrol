@@ -1,0 +1,43 @@
+// node src/porAprobar.test.mjs — usa las funciones reales de App.tsx (se sacan del archivo, sin levantar la app)
+import fs from "fs";
+import { porAprobar } from "./porAprobar.js";
+const src = fs.readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
+const saca = ini => { const i = src.indexOf(ini); if (i < 0) throw new Error("no está: " + ini);
+  if (ini.startsWith("function")) return src.slice(i, src.indexOf("\n}", i) + 2);
+  const fin = src.slice(i).search(/;\r?\n(?=[^\s}]|\r?\n)/); return src.slice(i, i + fin + 1); };
+const partes = ["const normTxt =", "const limpiaNombre =", "const daysSince =", "const modeloUnidad =", "const mismaRuta =", "const tarifasDe =", "const totalTarifa =", "const folioCP =", "const foliosDe =",
+  "function ivaTotal(", "const esSinFactura =", "function totalTrip(", "function puntajeCfdi(", "const viajesDeCfdi =", "function amparoFactura(", "const facturaIncompleta =", "function serviciosParaFactura("];
+export const h = new Function(partes.map(saca).join("\n") + "\nreturn { normTxt, daysSince, modeloUnidad, mismaRuta, tarifasDe, totalTarifa, folioCP, foliosDe, esSinFactura, totalTrip, puntajeCfdi, viajesDeCfdi, amparo: amparoFactura, facturaIncompleta, serviciosParaFactura };")();
+let ok = 0, mal = 0; const es = (n, a, b) => { const x = JSON.stringify(a) === JSON.stringify(b); x ? ok++ : mal++; if (!x) console.log("✗", n, "→", JSON.stringify(a), "≠", JSON.stringify(b)); };
+const V = [{ id: "v1", model: "Isuzu", plates: "AA-11" }, { id: "v2", model: "Rabon", plates: "BB-22" }];
+const T = (id, x) => ({ id, client: "Cliente Uno", origin: "AICM", destination: "Puebla", vehicleId: "v1", date: "2026-12-10", ...x });
+const cor = (trips, cartasPorte = [], tarifario = []) => porAprobar({ trips, cartasPorte, tarifario, vehicles: V, desde: "2026-10-01" }, h);
+const F = x => ({ id: "r1", tipo: "I", folio: "77", receptor: "CLIENTE UNO SA DE CV", subtotal: 5000, total: 5800, fecha: "2026-12-11", ...x });
+let r = cor([T("a", { amount: 5000, billingStatus: "facturado", invoiceNumber: "77" })], [F()]);
+es("folio escrito = seguro", [r[0].tipo, r[0].seguro, r[0].servicios.map(t => t.id)], ["ligar", true, ["a"]]);
+r = cor([T("a", { client: "Otro", amount: 900, billingStatus: "facturado", invoiceNumber: "77" })], [F()]).filter(x => x.tipo === "ligar");
+es("mismo folio de otra empresa no se liga", r.length, 0);
+r = cor([T("a", { amount: 2000 }), T("b", { amount: 3000 })], [F({ folio: "9" })]);
+es("suma exacta = sugerido", [r[0].seguro, r[0].servicios.length], [false, 2]);
+es("lo que se va a ligar no sale por facturar", r.some(x => x.tipo === "facturar"), false);
+r = cor([T("a", { amount: 5000, billingStatus: "facturado", invoiceNumber: "77" })], [F({ tc_trip_id: "a", tc_trip_ids: ["a"] })]);
+es("ya ligada no sale", r.filter(x => x.tipo === "ligar").length, 0);
+r = cor([T("a", { docNum: "CP-0" }), T("b", { docNum: "CP-1341", amount: 1 , sinFactura: true})], [F({ tipo: "T", folio: "1341", receptor: "X", subtotal: 0 })]);
+es("carta porte por folio", [r[0].tipo, r[0].servicios[0].id], ["ligar", "b"]);
+r = cor([T("a"), T("b", { amount: 4500, amountBase: 4000, billingStatus: "pagado", date: "2026-11-01" })]).filter(x => x.tipo === "monto");
+es("monto del último cobro sin sus extras", [r[0].monto, r[0].previo], [4000, "2026-11-01"]);
+es("otra unidad no sirve", cor([T("a"), T("b", { vehicleId: "v2", amount: 4000, billingStatus: "pagado" })]).filter(x => x.tipo === "monto").length, 0);
+r = cor([T("a")], [], [{ id: "t", clientName: "CLIENTE UNO", origin: "aicm", destination: "puebla", unidad: "Isuzu", base: 3000, extras: [{ amount: 200 }] }]).filter(x => x.tipo === "monto");
+es("tarifario manda", [r[0].monto, r[0].porque], [3200, "Tarifario · Isuzu"]);
+es("en ruta todavía no", cor([T("a", { tripStatus: "en_ruta" }), T("b", { amount: 4000, billingStatus: "pagado" })]).filter(x => x.tipo === "monto").length, 0);
+r = cor([T("a", { amount: 1000 }), T("b", { amount: 500 }), T("c", { amount: 9, sinFactura: true })]);
+es("por facturar junto por cliente, sin efectivo", [r.length, r[0].tipo, r[0].monto], [1, "facturar", 1500]);
+r = cor([T("a", { amount: 1000, billingStatus: "pagado", metodoPago: "PPD" }), T("b", { amount: 1000, billingStatus: "pagado", metodoPago: "PPD", complementoSubido: true })]);
+es("PPD pagado sin complemento", [r.length, r[0].tipo, r[0].servicios.length], [1, "complemento", 1]);
+r = cor([T("a", { date: "2026-10-02", amount: 1000, billingStatus: "facturado", metodoPago: "PUE" }), T("b", { date: new Date().toISOString().slice(0, 10), amount: 1000, billingStatus: "facturado" })]);
+es("vencida de más de 30 días", [r.length, r[0].tipo, r[0].monto], [1, "vencida", 1160]);
+console.log(`${ok} OK, ${mal} mal`); 
+if (process.argv[2]) { const d = JSON.parse(fs.readFileSync(process.argv[2], "utf8")); const x = porAprobar({ trips: d["tr:trips"].filter(t => !t.prueba), cartasPorte: d["tr:cartas_porte"], tarifario: d["tr:tarifario"], vehicles: d["tr:vehicles"], desde: "2026-10-01" }, h);
+  const c = {}; x.forEach(t => { const k = t.tipo + (t.tipo === "ligar" ? (t.seguro ? "-seguro" : "-sugerido") + "-" + t.cfdi.tipo : ""); c[k] = c[k] || { n: 0, monto: 0 }; c[k].n++; c[k].monto += t.monto || 0; }); console.log(c);
+  x.filter(t => t.tipo === "ligar" || t.tipo === "monto").slice(0, 60).forEach(t => console.log(t.tipo, t.seguro ? "S" : "?", t.fecha, (t.cfdi ? `${t.cfdi.tipo} ${t.cfdi.folio} ${t.cfdi.receptor?.slice(0, 22)}` : t.cliente), "→", (t.servicios || [t.viaje]).map(s => `${s.date} ${s.client?.slice(0, 18)} ${s.amount || "-"}`).join(" + "), "|", t.monto, t.porque)); }
+process.exit(mal ? 1 : 0);

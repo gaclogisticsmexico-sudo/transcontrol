@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef, useMemo, Fragment, lazy, Suspense } from "react";
 import { calcularDisponibilidad } from "./disponibilidad.js";
+import { porAprobar } from "./porAprobar.js";
+import { TEMA_ADMIN } from "./temaAdmin.js";
 const RecorridoGps = lazy(() => import("./RecorridoGps.jsx")); // trae el mapa: solo se baja al abrirlo
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from "recharts";
 import { initializeApp } from "firebase/app";
@@ -303,7 +305,6 @@ body{background:var(--bg);color:var(--txt);font-family:'Barlow',sans-serif;font-
    Todo en @media: en la PC no cambia nada. */
 .nm-barra,.nm-fondo{display:none}
 @media(max-width:760px){
-.adm-tabs-pc{display:none}
 .adm-cont{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
 .adm-raiz .hdr{padding-top:calc(10px + env(safe-area-inset-top));gap:8px}
 .adm-raiz .hdr .logo{font-size:18px}
@@ -364,6 +365,7 @@ body{background:var(--bg);color:var(--txt);font-family:'Barlow',sans-serif;font-
 `;
 
 const IC = {
+  cal:["M4 5h16v16H4z","M4 10h16M9 3v4M15 3v4"],doc:["M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z","M14 3v5h5M9 13h6M9 17h4"],mas:"M4 7h16M4 12h16M4 17h16",
   home:"M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z",
   plus:"M12 5v14M5 12h14",list:"M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
   check:"M20 6L9 17l-5-5",
@@ -2511,10 +2513,10 @@ function TrendChart({ trips, expenses, outsourced, selRS }) {
       <div className="stitle" style={{fontSize:15,marginBottom:12}}>📈 Tendencia 6 meses</div>
       <ResponsiveContainer width="100%" height={200}>
         <BarChart data={data} margin={{top:0,right:8,left:0,bottom:0}}>
-          <XAxis dataKey="mes" tick={{fill:"#8b949e",fontSize:11}} axisLine={false} tickLine={false}/>
-          <YAxis tick={{fill:"#8b949e",fontSize:11}} axisLine={false} tickLine={false} tickFormatter={fmtK}/>
-          <Tooltip formatter={v=>fmt$(v)} contentStyle={{background:"#1c2333",border:"1px solid #30363d",borderRadius:6,fontSize:12}} labelStyle={{color:"#e6edf3",fontWeight:700}}/>
-          <Legend wrapperStyle={{fontSize:12,color:"#8b949e"}}/>
+          <XAxis dataKey="mes" tick={{fill:"var(--txt2)",fontSize:11}} axisLine={false} tickLine={false}/>
+          <YAxis tick={{fill:"var(--txt2)",fontSize:11}} axisLine={false} tickLine={false} tickFormatter={fmtK}/>
+          <Tooltip formatter={v=>fmt$(v)} contentStyle={{background:"var(--bg2)",border:"1px solid var(--border)",borderRadius:6,fontSize:12}} labelStyle={{color:"var(--txt)",fontWeight:700}}/>
+          <Legend wrapperStyle={{fontSize:12,color:"var(--txt2)"}}/>
           <Bar dataKey="Ingresos" fill="#22c55e" radius={[3,3,0,0]}/>
           <Bar dataKey="Gastos" fill="#ef4444" radius={[3,3,0,0]}/>
           <Bar dataKey="Utilidad" fill="#f59e0b" radius={[3,3,0,0]}/>
@@ -5064,10 +5066,10 @@ function AdminForecast({ trips, outsourced, expenses }) {
         <div className="stitle" style={{fontSize:15,marginBottom:12}}>Proyección semanal de efectivo</div>
         <ResponsiveContainer width="100%" height={220}>
           <BarChart data={weeks} margin={{top:0,right:8,left:0,bottom:0}}>
-            <XAxis dataKey="lbl" tick={{fill:"#8b949e",fontSize:11}} axisLine={false} tickLine={false}/>
-            <YAxis tick={{fill:"#8b949e",fontSize:11}} axisLine={false} tickLine={false} tickFormatter={v=>v>=1000?`$${(v/1000).toFixed(0)}k`:`$${v}`}/>
-            <Tooltip formatter={v=>fmt$(v)} contentStyle={{background:"#1c2333",border:"1px solid #30363d",borderRadius:6,fontSize:12}} labelStyle={{color:"#e6edf3",fontWeight:700}}/>
-            <Legend wrapperStyle={{fontSize:12,color:"#8b949e"}}/>
+            <XAxis dataKey="lbl" tick={{fill:"var(--txt2)",fontSize:11}} axisLine={false} tickLine={false}/>
+            <YAxis tick={{fill:"var(--txt2)",fontSize:11}} axisLine={false} tickLine={false} tickFormatter={v=>v>=1000?`$${(v/1000).toFixed(0)}k`:`$${v}`}/>
+            <Tooltip formatter={v=>fmt$(v)} contentStyle={{background:"var(--bg2)",border:"1px solid var(--border)",borderRadius:6,fontSize:12}} labelStyle={{color:"var(--txt)",fontWeight:700}}/>
+            <Legend wrapperStyle={{fontSize:12,color:"var(--txt2)"}}/>
             <Bar dataKey="Cobros" fill="#22c55e" radius={[3,3,0,0]} stackId="in"/>
             <Bar dataKey="Cobros potenciales" fill="#22c55e66" radius={[3,3,0,0]} stackId="in"/>
             <Bar dataKey="Pagos" fill="#ef4444" radius={[3,3,0,0]}/>
@@ -5148,10 +5150,10 @@ function AdminGastosAnalisis({ trips, expenses, outsourced }) {
         <div className="stitle" style={{fontSize:15,marginBottom:12}}>Composición de gastos por mes</div>
         <ResponsiveContainer width="100%" height={240}>
           <BarChart data={data} margin={{top:0,right:8,left:0,bottom:0}}>
-            <XAxis dataKey="mes" tick={{fill:"#8b949e",fontSize:11}} axisLine={false} tickLine={false}/>
-            <YAxis tick={{fill:"#8b949e",fontSize:11}} axisLine={false} tickLine={false} tickFormatter={v=>v>=1000?`$${(v/1000).toFixed(0)}k`:`$${v}`}/>
-            <Tooltip formatter={v=>fmt$(v)} contentStyle={{background:"#1c2333",border:"1px solid #30363d",borderRadius:6,fontSize:12}} labelStyle={{color:"#e6edf3",fontWeight:700}}/>
-            <Legend wrapperStyle={{fontSize:11,color:"#8b949e"}}/>
+            <XAxis dataKey="mes" tick={{fill:"var(--txt2)",fontSize:11}} axisLine={false} tickLine={false}/>
+            <YAxis tick={{fill:"var(--txt2)",fontSize:11}} axisLine={false} tickLine={false} tickFormatter={v=>v>=1000?`$${(v/1000).toFixed(0)}k`:`$${v}`}/>
+            <Tooltip formatter={v=>fmt$(v)} contentStyle={{background:"var(--bg2)",border:"1px solid var(--border)",borderRadius:6,fontSize:12}} labelStyle={{color:"var(--txt)",fontWeight:700}}/>
+            <Legend wrapperStyle={{fontSize:11,color:"var(--txt2)"}}/>
             {allCats.map((cat,i)=><Bar key={cat} dataKey={cat} fill={COLORS[i%COLORS.length]} stackId="a" radius={i===allCats.length-1?[3,3,0,0]:[0,0,0,0]}/>)}
           </BarChart>
         </ResponsiveContainer>
@@ -6414,7 +6416,7 @@ function amparoFactura(r, trips) {
 const facturaIncompleta = (r, trips) => r.tipo === "I" && !r.tc_out_id && viajesDeCfdi(r).length > 0 && amparoFactura(r, trips).falta > 1;
 
 // Liga una factura a uno o varios servicios de una sola vez.
-async function ligarFacturaAViajes(r, nuevos, { trips, onUpdate, onUpdateCP, quien }) {
+async function ligarFacturaAViajes(r, nuevos, { trips, onUpdate, onUpdateCP, quien, callado }) {
   const previos = viajesDeCfdi(r);
   const ids = [...new Set([...previos, ...nuevos.map(t => t.id)])];
   const ok1 = await onUpdateCP(r.id, { tc_trip_id: ids[0], tc_trip_ids: ids, ligadoPor: `${quien || "App"} (app) ${today()}` });
@@ -6443,6 +6445,7 @@ async function ligarFacturaAViajes(r, nuevos, { trips, onUpdate, onUpdateCP, qui
     }
     if (Object.keys(patch).length) await onUpdate(t.id, patch);
   }
+  if (callado) return true;
   const suma = conMonto.reduce((s, x) => s + Number(x.amount), 0) + montoPara;
   if (sub > 0 && sinMonto.length <= (montoPara ? 1 : 0) && Math.abs(sub - suma) > 1)
     alert(todos.length > 1
@@ -6519,12 +6522,79 @@ function cfdisParaServicio(t, cartasPorte, vehicles, trips) {
   }).filter(Boolean).sort((a, b) => b.s - a.s).slice(0, 6);
 }
 
+// La bandeja «Por aprobar» de Hoy: cada renglón trae la respuesta ya puesta y un botón. Las reglas están en
+// porAprobar.js. Nada se timbra ni se le manda a un cliente desde aquí.
+const GRUPOS_APROBAR = [
+  ["ligar", "Facturas y cartas porte por ligar", "Ya encontré a qué servicio corresponden."],
+  ["monto", "Servicios sin monto", "Te propongo el precio que ya se cobra en esa ruta."],
+  ["facturar", "Listos para facturar", "Ya tienen monto. Se timbran por el bot de WhatsApp."],
+  ["complemento", "Pagos sin complemento", "El cliente ya pagó una factura PPD y no aparece su complemento."],
+  ["vencida", "Cobranza vencida", "Más de 30 días. A ningún cliente se le escribe solo."],
+];
+function BandejaAprobar({ tareas, trips, vehicles, tarifario, quien, onUpdate, onUpdateCP, onUpsertTarifa, irA, resumen, verFacturar }) {
+  const [ocupado, setOcupado] = useState("");
+  const [editando, setEditando] = useState("");
+  const [todas, setTodas] = useState({});
+  const seguras = tareas.filter(t => t.tipo === "ligar" && t.seguro);
+  const ligarUna = (x, callado) => x.cfdi.tipo === "I"
+    ? ligarFacturaAViajes(x.cfdi, x.servicios, { trips, onUpdate, onUpdateCP, quien, callado })
+    : (async () => { for (const t of x.servicios) if (!(await ligarCfdiAViaje(x.cfdi, t, { trips, onUpdate, onUpdateCP, quien }))) return false; return true; })();
+  const hacer = async (id, fn) => { setOcupado(id); try { await fn(); } finally { setOcupado(""); } };
+  const ligarSeguras = () => {
+    const lista = seguras.map(x => `${x.cfdi.tipo === "I" ? "Factura" : "Carta porte"} ${x.cfdi.folio} · ${x.cliente}${x.monto ? ` · ${fmt$(x.monto)}` : ""}`);
+    if (!confirm(`¿Ligar ${seguras.length} documentos a los servicios que ya tienen escrito su folio?\n\n${lista.join("\n")}`)) return;
+    hacer("seguras", async () => { for (const x of seguras) if ((await ligarUna(x, true)) === false) { alert("Se detuvo porque una no se pudo guardar. Las anteriores sí quedaron."); return; } });
+  };
+  const usarMonto = x => hacer(x.id, () => onUpdate(x.viaje.id, { amount: x.monto, amountBase: x.base, amountExtras: x.extras.map(e => ({ ...e, id: genId() })) }));
+  const fila = x => {
+    const n = x.servicios?.length || 0;
+    const datos = {
+      ligar: () => [`${x.cfdi.tipo === "I" ? "Factura" : "Carta porte"} ${x.cfdi.folio} · ${x.cliente}`, `${x.servicios.map(resumen).join(" + ")}. ${x.porque}.`,
+        <button className="btn btn-a btn-sm" disabled={!!ocupado} onClick={() => hacer(x.id, () => ligarUna(x))}>{ocupado === x.id ? "Ligando…" : "Ligar"}</button>],
+      monto: () => [`${x.cliente} · ${x.viaje.origin} → ${x.viaje.destination}`, `${fmtDate(x.fecha)} · ${modeloUnidad(x.viaje, vehicles) || "sin unidad"} · ${x.porque}${x.previo ? ` (${fmtDate(x.previo)})` : ""}`,
+        <><button className="btn btn-g btn-sm" onClick={() => setEditando(editando === x.id ? "" : x.id)}>Otro monto</button>
+          <button className="btn btn-a btn-sm" disabled={!!ocupado} onClick={() => usarMonto(x)}>{ocupado === x.id ? "Guardando…" : `Usar ${fmt$(x.monto)}`}</button></>],
+      facturar: () => [x.cliente, `${n} servicio${n === 1 ? "" : "s"}, el más antiguo del ${fmtDate(x.fecha)} · sin IVA`, <button className="btn btn-g btn-sm" onClick={verFacturar}>Ver servicios</button>],
+      complemento: () => [x.cliente, `${n} servicio${n === 1 ? "" : "s"} · ${[...new Set(x.servicios.map(t => t.invoiceNumber).filter(Boolean))].map(f => "factura " + f).join(", ") || "sin folio de factura"}`, <button className="btn btn-g btn-sm" onClick={() => irA("complementos")}>Ver complementos</button>],
+      vencida: () => [x.cliente, `${n} servicio${n === 1 ? "" : "s"}, el más antiguo de hace ${daysSince(x.fecha)} días`, <button className="btn btn-g btn-sm" onClick={() => irA("clientes")}>Ver cuenta</button>],
+    }[x.tipo]();
+    return (
+      <div key={x.id} className="pa-fila">
+        <div style={{ minWidth: 0 }}><div className="pa-quien">{datos[0]}</div><div className="pa-det">{datos[1]}</div></div>
+        <div className="pa-monto">{x.monto > 0 && x.tipo !== "monto" ? fmt$(x.monto) : ""}</div>
+        <div className="pa-bot">{datos[2]}</div>
+        {editando === x.id && x.viaje && <div className="pa-ed"><TripAmountEditor t={x.viaje} vehicles={vehicles} onUpdate={onUpdate} tarifario={tarifario} onUpsertTarifa={onUpsertTarifa} onDone={() => setEditando("")} /></div>}
+      </div>
+    );
+  };
+  if (!tareas.length) return <div className="card"><div className="txt2" style={{ textAlign: "center", padding: 20 }}>No hay nada por aprobar.</div></div>;
+  return (
+    <div className="pa-lista">
+      {GRUPOS_APROBAR.map(([tipo, titulo, ayuda]) => {
+        const l = tareas.filter(t => t.tipo === tipo);
+        if (!l.length) return null;
+        const ver = todas[tipo] ? l : l.slice(0, 6);
+        return (
+          <Fragment key={tipo}>
+            <div className="pa-grupo">
+              <div><h3>{titulo} ({l.length})</h3><p>{ayuda}</p></div>
+              {tipo === "ligar" && seguras.length > 1 && <button className="btn btn-g btn-sm" disabled={!!ocupado} onClick={ligarSeguras}>{ocupado === "seguras" ? "Ligando…" : `Ligar las ${seguras.length} que ya traen folio`}</button>}
+            </div>
+            {ver.map(fila)}
+            {l.length > ver.length && <div className="pa-fila"><button className="btn btn-g btn-sm" style={{ justifySelf: "start" }} onClick={() => setTodas(p => ({ ...p, [tipo]: true }))}>Ver {l.length - ver.length} más</button></div>}
+          </Fragment>
+        );
+      })}
+    </div>
+  );
+}
+
 function MiDia({ trips, outsourced, drivers, vehicles, razones, clients, tarifario, cartasPorte, gpsSin, gpsResp, quien,
   onUpdate, onUpsertTarifa, onUpdateCP, onUpdateOut, irA }) {
   const [abierto, setAbierto] = useState(null);       // {id, que: "datos"|"monto"|"cobro"}
   const [ligando, setLigando] = useState(null);       // id de la carta porte con el selector abierto
   const [eleccion, setEleccion] = useState("");
-  const [vista, setVista] = useState("todo");
+  const [vista, setVista] = useState("aprobar");
   const [gpsAbierto, setGpsAbierto] = useState(null); // recorrido con el mapa abierto
   const recientes = trips.filter(t => String(t.date || "") >= INICIO_OPERACIONES);
 
@@ -6585,34 +6655,42 @@ function MiDia({ trips, outsourced, drivers, vehicles, razones, clients, tarifar
   const telChofer = r => String(r.tel || (drivers.find(d => d.id === r.driverId) || {}).phone || "").replace(/\D/g, "").slice(-10);
   const resumen = t => `${fmtDate(t.date)} · ${t.client || "(sin cliente)"} · ${t.origin || "?"} → ${t.destination || "?"}${t.driverName ? ` · ${String(t.driverName).split(" ")[0]}` : ""}`;
 
-  const tarjeta = ({ titulo, n, color, children, clave }) => (vista === "todo" || vista === clave) && (
-    <div className="card mb12" style={{ borderLeft: `4px solid ${color}` }}>
-      <div className="flex aic jb mb8"><div style={{ fontWeight: 800 }}>{titulo}</div><span className="badge" style={{ background: color, color: "#fff" }}>{n}</span></div>
+  const aprobar = useMemo(() => porAprobar({ trips, cartasPorte, tarifario, vehicles, desde: INICIO_OPERACIONES },
+    { normTxt, daysSince, modeloUnidad, mismaRuta, tarifasDe, totalTarifa, folioCP, foliosDe, esSinFactura, totalTrip, puntajeCfdi, viajesDeCfdi, amparo: amparoFactura, facturaIncompleta, serviciosParaFactura }),
+  [trips, cartasPorte, tarifario, vehicles]);
+  const vencido = cobranza.reduce((s, x) => s + x.vencido, 0);
+
+  const tarjeta = ({ titulo, n, color, children, clave }) => vista === clave && (
+    <div className="card mb12">
+      <div className="flex aic jb mb8"><div style={{ fontWeight: 700 }}>{titulo}</div><span className="badge" style={{ background: color, color: "#fff" }}>{n}</span></div>
       {n === 0 ? <div className="tsm txt2">Nada pendiente ✅</div> : children}
     </div>
   );
-  const kpi = ({ l, n, clave, color }) => (
-    <button className="card" onClick={() => setVista(vista === clave ? "todo" : clave)}
-      style={{ flex: 1, minWidth: 130, textAlign: "left", cursor: "pointer", borderTop: `3px solid ${color}`, outline: vista === clave ? `2px solid ${color}` : "none" }}>
-      <div style={{ fontSize: 26, fontWeight: 800, color }}>{n}</div><div className="tsm txt2">{l}</div>
-    </button>
+  const filtro = (clave, l, n) => (
+    <button key={clave} type="button" className={`pill-tab ${vista === clave ? "act" : ""}`} aria-pressed={vista === clave} onClick={() => setVista(clave)}>{l} {n}</button>
   );
 
   return (
     <div className="ap">
-      <div className="flex aic jb mb12 wrap gap8">
-        <div className="stitle" style={{ margin: 0 }}>🗓️ Mi día{quien ? ` · ${quien}` : ""}</div>
-        <span className="tsm txt2">Toca un cuadro para ver solo eso. Para timbrar facturas, complementos o cartas porte usa el bot de WhatsApp.</span>
+      <div className="stitle">Hoy</div>
+      <div className="pa-nums">
+        <div><span>Por aprobar</span><b>{aprobar.length}</b></div>
+        <div><span>Por facturar, sin IVA</span><b>{fmt$(porFacturar.reduce((s, t) => s + (Number(t.amount) || 0), 0))}</b></div>
+        <div><span>Por cobrar</span><b>{fmt$(cobranza.reduce((s, x) => s + x.total, 0))}</b></div>
+        <div><span>Vencido, más de 30 días</span><b className={vencido > 0 ? "r" : ""}>{fmt$(vencido)}</b></div>
       </div>
-      <div className="flex gap8 wrap mb16">
-        {kpi({ l: "Servicios por completar", n: aMedias.length, clave: "captura", color: "var(--amber)" })}
-        {kpi({ l: "Cartas porte / facturas sin ligar", n: sueltas.length, clave: "cfdi", color: "var(--blue, #2563eb)" })}
-        {kpi({ l: "Unidades movidas sin servicio", n: sinServicio.length, clave: "gps", color: "var(--red)" })}
-        {kpi({ l: "Por facturar", n: porFacturar.length, clave: "facturar", color: "var(--amber)" })}
-        {kpi({ l: "Por cobrar (complemento / comprobante)", n: complemento.length + porCobrarPUE.length + efectivo.length, clave: "cobrar", color: "var(--green)" })}
+      <div className="pill-tabs">
+        {filtro("aprobar", "Por aprobar", aprobar.length)}
+        {filtro("captura", "Les falta algo", aMedias.length)}
+        {filtro("cfdi", "Facturas y cartas porte sin ligar", sueltas.length)}
+        {filtro("gps", "Se movieron sin servicio", sinServicio.length)}
+        {filtro("facturar", "Por facturar", porFacturar.length)}
+        {filtro("cobrar", "Por cobrar", complemento.length + porCobrarPUE.length + efectivo.length)}
       </div>
 
-      {tarjeta({ titulo: "🚚 Servicios que subieron los choferes y les falta algo", n: aMedias.length, color: "var(--amber)", clave: "captura", children: (<>
+      {vista === "aprobar" && <BandejaAprobar tareas={aprobar} {...{ trips, vehicles, tarifario, quien, onUpdate, onUpdateCP, onUpsertTarifa, irA, resumen }} verFacturar={() => setVista("facturar")} />}
+
+      {tarjeta({ titulo: "Servicios que subieron los choferes y les falta algo", n: aMedias.length, color: "var(--amber)", clave: "captura", children: (<>
         {enRuta.length > 0 && <div className="tsm txt2 mb8">En ruta ahorita: {enRuta.map(t => `${String(t.driverName || "").split(" ")[0]} (${t.client || "?"})`).join(", ")}</div>}
         <div className="fcol gap8">
           {aMedias.slice(0, 40).map(t => (
@@ -6636,7 +6714,7 @@ function MiDia({ trips, outsourced, drivers, vehicles, razones, clients, tarifar
         </div>
       </>) })}
 
-      {tarjeta({ titulo: "📄 Cartas porte y facturas de Facturama sin ligar a un servicio", n: sueltas.length, color: "var(--blue, #2563eb)", clave: "cfdi", children: (<>
+      {tarjeta({ titulo: "Cartas porte y facturas de Facturama sin ligar a un servicio", n: sueltas.length, color: "var(--blue, #2563eb)", clave: "cfdi", children: (<>
         <div className="fcol gap8">
           {sueltas.slice(0, 30).map(r => {
             const esFact = r.tipo === "I";
@@ -6709,7 +6787,7 @@ function MiDia({ trips, outsourced, drivers, vehicles, razones, clients, tarifar
         </div>
       </>) })}
 
-      {tarjeta({ titulo: "📍 Unidades que se movieron sin servicio capturado", n: sinServicio.length, color: "var(--red)", clave: "gps", children: (<>
+      {tarjeta({ titulo: "Unidades que se movieron sin servicio capturado", n: sinServicio.length, color: "var(--red)", clave: "gps", children: (<>
         <div className="tsm txt2 mb8">El bot ya le preguntó al chofer por WhatsApp; si no ha contestado, márcale. Con "Ver recorrido" ves horas, paradas y el mapa.</div>
         <div className="fcol gap8">
           {sinServicio.slice(0, 30).map(r => {
@@ -6750,7 +6828,7 @@ function MiDia({ trips, outsourced, drivers, vehicles, razones, clients, tarifar
         </div>
       </>) })}
 
-      {tarjeta({ titulo: "🧾 Por facturar (ya tienen monto)", n: porFacturar.length, color: "var(--amber)", clave: "facturar", children: (<>
+      {tarjeta({ titulo: "Por facturar (ya tienen monto)", n: porFacturar.length, color: "var(--amber)", clave: "facturar", children: (<>
         <div className="fcol gap8">
           {porFacturar.sort((a, b) => String(a.date).localeCompare(String(b.date))).slice(0, 40).map(t => (
             <div key={t.id} style={{ borderBottom: "1px solid var(--border)", paddingBottom: 8 }}>
@@ -6764,7 +6842,7 @@ function MiDia({ trips, outsourced, drivers, vehicles, razones, clients, tarifar
         </div>
       </>) })}
 
-      {tarjeta({ titulo: "💳 Por cobrar", n: complemento.length + porCobrarPUE.length + efectivo.length, color: "var(--green)", clave: "cobrar", children: (<>
+      {tarjeta({ titulo: "Por cobrar", n: complemento.length + porCobrarPUE.length + efectivo.length, color: "var(--green)", clave: "cobrar", children: (<>
         <div className="tsm mb8">
           {complemento.length} facturas PPD esperan su <b>complemento</b> · {porCobrarPUE.length} PUE esperan el <b>comprobante de pago</b> · {efectivo.length} en <b>efectivo</b> por cobrar.
         </div>
@@ -6790,39 +6868,33 @@ function MiDia({ trips, outsourced, drivers, vehicles, razones, clients, tarifar
 // En la PC no se ve (CSS en @media max-width 760px): allá siguen las pestañas de arriba.
 function NavMovil({ tabs, principales, tab, setTab }) {
   const [abierto, setAbierto] = useState(false);
-  // "📋 Cierre (3)" → icono 📋, texto Cierre, número 3
-  const partes = (l) => {
-    const m = String(l).match(/^(\S+)\s+(.*?)(?:\s+\((\d+)\))?$/);
-    return m ? { ico: m[1], txt: m[2], n: m[3] } : { ico: "•", txt: l, n: undefined };
-  };
   const barra = principales.map(id => tabs.find(t => t.id === id)).filter(Boolean);
   const enResto = !barra.some(t => t.id === tab);
-  const ir = (id) => { setTab(id); setAbierto(false); window.scrollTo(0, 0); };
-  const actual = partes(tabs.find(t => t.id === tab)?.l || "");
+  const ir = (id) => { setTab(id); setAbierto(false); };
+  const grupos = [...new Set(tabs.map(t => t.g).filter(Boolean))];
   return (
     <>
       <nav className="nm-barra" aria-label="Secciones">
-        {barra.map(t => { const p = partes(t.l); return (
+        {barra.map(t => (
           <button key={t.id} type="button" className={`nm-tab ${tab === t.id ? "act" : ""}`} onClick={() => ir(t.id)}>
-            <span className="nm-ico" aria-hidden>{p.ico}</span><span className="nm-txt">{p.txt}</span>
-            {p.n && <span className="nm-num">{p.n}</span>}
+            <span className="nm-ico" aria-hidden><Ico path={IC[t.ic]} size={22} /></span><span className="nm-txt">{t.corto || t.l}</span>
+            {t.n > 0 && <span className="nm-num">{t.n}</span>}
           </button>
-        ); })}
+        ))}
         <button type="button" className={`nm-tab ${abierto || enResto ? "act" : ""}`} onClick={() => setAbierto(v => !v)} aria-expanded={abierto}>
-          <span className="nm-ico" aria-hidden>☰</span><span className="nm-txt">{enResto && !abierto ? actual.txt : "Más"}</span>
+          <span className="nm-ico" aria-hidden><Ico path={IC.mas} size={22} /></span><span className="nm-txt">{enResto && !abierto ? tabs.find(t => t.id === tab)?.l : "Más"}</span>
         </button>
       </nav>
       {abierto && (
         <div className="nm-fondo" onClick={() => setAbierto(false)}>
           <div className="nm-hoja" role="dialog" aria-label="Más secciones" onClick={e => e.stopPropagation()}>
             <div className="nm-asa" aria-hidden />
-            <div className="nm-rejilla">
-              {tabs.filter(t => !principales.includes(t.id)).map(t => { const p = partes(t.l); return (
-                <button key={t.id} type="button" className={`nm-cuadro ${tab === t.id ? "act" : ""}`} onClick={() => ir(t.id)}>
-                  <span className="nm-ico" aria-hidden>{p.ico}</span><span>{p.txt}{p.n ? ` (${p.n})` : ""}</span>
-                </button>
-              ); })}
-            </div>
+            {grupos.map(g => {
+              const l = tabs.filter(t => t.g === g && !principales.includes(t.id));
+              return l.length > 0 && <Fragment key={g}><div className="nm-grupo">{g}</div><div className="nm-rejilla">
+                {l.map(t => <button key={t.id} type="button" className={`nm-cuadro ${tab === t.id ? "act" : ""}`} onClick={() => ir(t.id)}><span>{t.l}{t.n > 0 ? ` (${t.n})` : ""}</span></button>)}
+              </div></Fragment>;
+            })}
           </div>
         </div>
       )}
@@ -6830,9 +6902,36 @@ function NavMovil({ tabs, principales, tab, setTab }) {
   );
 }
 
+// Menú fijo de la izquierda en la PC (22-dic-2026). Abre el grupo de la pantalla en la que estás.
+const ICONO_GRUPO = { Servicios: "truck", Facturación: "doc", Cobranza: "money", Flota: "wrench", Dirección: "bar" };
+function MenuLado({ tabs, tab, setTab, quien }) {
+  const grupos = [...new Set(tabs.map(t => t.g).filter(Boolean))];
+  const suyo = tabs.find(t => t.id === tab)?.g;
+  const [abiertos, setAbiertos] = useState({ Servicios: true, Facturación: true, Cobranza: true });
+  useEffect(() => { if (suyo) setAbiertos(p => (p[suyo] ? p : { ...p, [suyo]: true })); }, [suyo]);
+  const boton = t => (
+    <button key={t.id} type="button" className={tab === t.id ? "act" : ""} aria-current={tab === t.id ? "page" : undefined} onClick={() => setTab(t.id)}>
+      {t.ic && !t.g && <Ico path={IC[t.ic]} size={18} />}{t.l}{t.n > 0 && <b>{t.n}</b>}
+    </button>
+  );
+  return (
+    <aside className="adm-lado" aria-label="Menú">
+      <div className="adm-marca">TransControl<small>{quien ? `GACS · ${quien}` : "GACS Logistics"}</small></div>
+      {tabs.filter(t => !t.g).map(boton)}
+      {grupos.map(g => (
+        <details key={g} open={!!abiertos[g]}>
+          <summary onClick={e => { e.preventDefault(); setAbiertos(p => ({ ...p, [g]: !p[g] })); }}><Ico path={IC[ICONO_GRUPO[g]]} size={18} />{g}</summary>
+          {tabs.filter(t => t.g === g).map(boton)}
+        </details>
+      ))}
+    </aside>
+  );
+}
+
 function AdminApp({ estados, gpsPos, rol = "admin", quien, cartasPorte, clientesFiscales, catalogoFiscal, onAddFiscal, onUpdFiscal, gpsSin, gpsResp, onUpdateCP, checadas, gpsKm, cargasComb, mantenimientos, trips, inspections, vehicles, drivers, expenses, outsourced, razones, clients, providers, schedule, instructions, instant, socios, distributions, tarifario, onAdd, onUpdate, onDelete, onAddIns, onSaveExpenses, onAddOut, onUpdateOut, onDeleteOut, onSaveVehicles, onSaveDrivers, onSaveRazones, onSaveClients, onSaveProviders, onUpdateInstant, onAddStatusRequest, onResolveInspection, onDeleteInspection, onSaveSocios, onAddDistribution, onUpdDistribution, onUpsertTarifa, onUpdTarifa, saveTarifario, onDeleteTarifa, onLogout, verPrueba, nPrueba, onToggleVerPrueba, noJuntar, onJuntarClientes, onNoJuntar }) {
   const esOp = rol === "operaciones";
-  const [tab, setTab] = useState(esOp ? "midia" : "dashboard");
+  const [tab, setTabCrudo] = useState("midia");
+  const setTab = id => { setTabCrudo(id); window.scrollTo(0, 0); };
   const activeIssues = inspections.filter(i => i.issues && !i.resolved).length;
   const mk = nowMon();
   // Pendientes del Cierre del mes: sin monto, por facturar, efectivo o facturado
@@ -6844,25 +6943,17 @@ function AdminApp({ estados, gpsPos, rol = "admin", quien, cartasPorte, clientes
     if (["sin_facturar", "sin_factura", "facturado"].includes(b)) return true;
     return b === "pagado" && t.metodoPago === "PPD" && !t.complementoSubido;
   }).length + outsourced.filter(o => (o.date || "").startsWith(mk) && !o.paid).length;
+  const nCompl = trips.filter(t => t.metodoPago === "PPD" && t.billingStatus === "facturado").length;
+  // El menú va por grupos (22-dic-2026): el mismo orden a la izquierda en la PC y en «Más» del celular
   const todas = [
-    { id: "midia", l: "🗓️ Mi día" },
-    { id: "panel", l: "📈 Panel" },
-    { id: "dashboard", l: "📊 Dashboard" },
-    { id: "flota", l: "🚚 Flota" },
-    { id: "checador", l: "⏱️ Checador" },
-    { id: "socios", l: "👥 Socios" },
-    { id: "pendientes", l: `📋 Cierre${pendCount > 0 ? ` (${pendCount})` : ""}` },
-    { id: "tarifario", l: "📋 Tarifario" },
-    { id: "forecast", l: "📅 Forecast" },
-    { id: "gastos", l: "🔍 Análisis gastos" },
-    { id: "viajes", l: "🚛 Viajes" },
-    { id: "complementos", l: `📋 Complementos${trips.filter(t=>t.metodoPago==="PPD"&&t.billingStatus==="facturado").length > 0 ? ` (${trips.filter(t=>t.metodoPago==="PPD"&&t.billingStatus==="facturado").length})` : ""}` },
-    { id: "clientes", l: "🤝 Clientes" }, { id: "fiscales", l: "🧾 Datos fiscales" }, { id: "repetidos", l: "🔀 Clientes repetidos" }, { id: "tercerizados", l: "🔗 Tercerizados" }, { id: "cuentas-prov", l: "🚛 C. Proveedor" },
-    { id: "financiero", l: "💰 Financiero" }, { id: "conductores", l: "👤 Conductores" },
-    { id: "unidades", l: "🚚 Unidades" },
-    { id: "odometro", l: "🛣️ Odómetro" },
-    { id: "inspecciones", l: `🔧 Inspecciones${activeIssues > 0 ? ` (${activeIssues})` : ""}` },
-    { id: "disponib", l: "📅 Disponibilidad" }, { id: "config", l: "⚙ Config" },
+    { id: "midia", l: "Hoy", ic: "check" },
+    { id: "viajes", l: "Viajes", g: "Servicios", ic: "truck" }, { id: "disponib", l: "Disponibilidad", g: "Servicios" }, { id: "tercerizados", l: "Tercerizados", g: "Servicios" }, { id: "tarifario", l: "Tarifario", g: "Servicios" },
+    { id: "pendientes", l: "Cierre del mes", corto: "Cierre", n: pendCount, g: "Facturación", ic: "doc" }, { id: "complementos", l: "Complementos", n: nCompl, g: "Facturación" }, { id: "fiscales", l: "Datos fiscales", g: "Facturación" },
+    { id: "clientes", l: "Clientes", g: "Cobranza", ic: "user" }, { id: "cuentas-prov", l: "Cuentas de proveedor", g: "Cobranza" }, { id: "repetidos", l: "Clientes repetidos", g: "Cobranza" },
+    { id: "flota", l: "Flota", g: "Flota" }, { id: "unidades", l: "Unidades", g: "Flota" }, { id: "conductores", l: "Conductores", g: "Flota" }, { id: "checador", l: "Checador", g: "Flota" },
+    { id: "inspecciones", l: "Inspecciones", n: activeIssues, g: "Flota" }, { id: "odometro", l: "Odómetro", g: "Flota" },
+    { id: "dashboard", l: "Dashboard", g: "Dirección" }, { id: "panel", l: "Panel", g: "Dirección" }, { id: "financiero", l: "Financiero", g: "Dirección" }, { id: "gastos", l: "Análisis de gastos", g: "Dirección" },
+    { id: "forecast", l: "Forecast", g: "Dirección" }, { id: "socios", l: "Socios", g: "Dirección" }, { id: "config", l: "Configuración", g: "Dirección" },
   ];
   // Operaciones: lo del dia a dia, sin Panel/Dashboard (utilidad), Socios,
   // Forecast, Análisis de gastos, Financiero ni Config (razones, catálogos)
@@ -6882,8 +6973,10 @@ function AdminApp({ estados, gpsPos, rol = "admin", quien, cartasPorte, clientes
 
   return (
     <div className="adm-raiz">
+      <MenuLado tabs={tabs} tab={tab} setTab={setTab} quien={quien} />
+      <div className="adm-cuerpo">
       <div className="hdr">
-        <div className="logo">⬡ TRANSCONTROL</div>
+        <div className="logo">{tabs.find(t => t.id === tab)?.g || "TransControl"}</div>
         <div className="flex aic gap8">
           <span className="badge ba">{esOp ? "Operaciones" : "Admin"}</span>
           {onToggleVerPrueba && (nPrueba > 0 || verPrueba) && (
@@ -6891,11 +6984,10 @@ function AdminApp({ estados, gpsPos, rol = "admin", quien, cartasPorte, clientes
               🧪 {verPrueba ? "Ocultar prueba" : `Ver datos de prueba (${nPrueba})`}
             </button>
           )}
-          {!esOp && <button className="btn btn-g btn-sm" title="Exportar copia de seguridad" onClick={exportBackup}>💾</button>}
+          {!esOp && <button className="btn btn-g btn-sm" title="Exportar copia de seguridad" onClick={exportBackup}>Respaldo</button>}
           <button className="btn btn-g btn-sm" onClick={onLogout}><Ico path={IC.logout} size={14} /> Salir</button>
         </div>
       </div>
-      <div className="nav-tabs adm-tabs-pc">{tabs.map(t => <button key={t.id} className={`ntab ${tab === t.id ? "act" : ""}`} onClick={() => setTab(t.id)}>{t.l}</button>)}</div>
       <NavMovil tabs={tabs} principales={["midia", "viajes", "pendientes", "clientes"]} tab={tab} setTab={setTab} />
       <div className="adm-cont" style={{ paddingTop: 8 }}>
         {tab === "midia" && <MiDia trips={trips} outsourced={outsourced} drivers={drivers} vehicles={vehicles} razones={razones}
@@ -6930,6 +7022,7 @@ function AdminApp({ estados, gpsPos, rol = "admin", quien, cartasPorte, clientes
         {tab === "disponib" && <CoordAvailability vehicles={vehicles} drivers={drivers} schedule={schedule} instant={instant} onUpdateInstant={onUpdateInstant} onAddStatusRequest={onAddStatusRequest} trips={trips} estados={estados} gpsPos={gpsPos} checadas={checadas} />}
         {tab === "config" && !esOp && <AdminConfig trips={trips} vehicles={vehicles} drivers={drivers} clients={clients} providers={providers} razones={razones} onSaveVehicles={onSaveVehicles} onSaveDrivers={onSaveDrivers} onSaveClients={onSaveClients} onSaveProviders={onSaveProviders} onSaveRazones={onSaveRazones}
           outsourced={outsourced} tarifario={tarifario} noJuntar={noJuntar} onJuntarClientes={onJuntarClientes} onNoJuntar={onNoJuntar} />}
+      </div>
       </div>
     </div>
   );
@@ -6977,7 +7070,7 @@ export default function App() {
   const nPrueba = (tripsAll || []).filter(x => x?.prueba).length + (checadasAll || []).filter(x => x?.prueba).length + (driversAll || []).filter(x => x?.prueba).length;
 
   useEffect(() => {
-    const el = document.createElement("style"); el.textContent = CSS; document.head.appendChild(el);
+    const el = document.createElement("style"); el.textContent = CSS + TEMA_ADMIN; document.head.appendChild(el);
     let dataUnsubs = [];
     const cleanupData = () => { dataUnsubs.forEach(u => { try { u && u(); } catch {} }); dataUnsubs = []; };
     const unsub = onAuthStateChanged(auth, async (user) => {
