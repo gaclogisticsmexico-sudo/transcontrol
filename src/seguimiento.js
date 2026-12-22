@@ -6,6 +6,7 @@
 //   pago.estado     pagado | por_cobrar | nada
 //   falta           ["carta","ligar","monto","factura","pago","complemento","datos"] — vacío = completo
 const num = x => Number(x) || 0;
+const AJUSTE = /^ingreso por factura/i; // renglón del cierre: cobro de una factura sin viaje
 const ABIERTOS = ["en_ruta", "en_curso", "en_patio"];
 
 export function seguimiento({ trips, cartasPorte, aprobar, desde }, h) {
@@ -28,7 +29,7 @@ export function seguimiento({ trips, cartasPorte, aprobar, desde }, h) {
     const foliosCp = [...new Set([...cps.map(r => h.folioCP(r.folio)), ...escritos].filter(Boolean))];
     const deFactura = foliosCp.length > 0 && !cps.length && foliosCp.every(f => foliosFac.includes(f) || facs.some(r => h.folioCP(r.folio) === f));
     const carta = { folios: foliosCp, regs: cps,
-      estado: cps.length ? "ligada" : deFactura ? "en_factura" : foliosCp.length ? "escrita" : t.sinCartaPorte ? "no_lleva" : "falta" };
+      estado: cps.length ? "ligada" : deFactura ? "en_factura" : foliosCp.length ? "escrita" : t.sinCartaPorte || AJUSTE.test(t.origin || "") ? "no_lleva" : "falta" };
 
     const efectivo = h.esSinFactura(t) || (bs === "pagado" && !foliosFac.length && !facs.length && t.paymentMethod === "efectivo");
     const folios = [...new Set([...foliosFac, ...facs.map(r => h.folioCP(r.folio))].filter(Boolean))];

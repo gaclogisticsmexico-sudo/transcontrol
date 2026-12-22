@@ -16,6 +16,7 @@ x = uno({}); es("recién hecho: primero la carta porte", [x.falta, x.sigue.que],
 es("sin cliente", uno({ client: "" }).sigue, { que: "datos", l: "Poner cliente" });
 es("sin razón social", uno({ razonSocialId: "" }).sigue.l, "Poner razón social");
 es("no lleva: sigue el monto", [uno({ sinCartaPorte: true }).carta.estado, uno({ sinCartaPorte: true }).sigue.que], ["no_lleva", "monto"]);
+es("ingreso del cierre no pide carta porte", uno({ origin: "INGRESO POR FACTURA" }).carta.estado, "no_lleva");
 es("docNum 0 no es carta porte", uno({ docNum: "0" }).carta.estado, "falta");
 es("con monto: facturar", uno({ docNum: "10", amount: 900 }).sigue.que, "facturar");
 es("carta porte solo escrita", uno({ docNum: "10" }).carta.estado, "escrita");
@@ -42,7 +43,7 @@ es("antes de octubre no sale", Object.keys(todo([T("a", { date: "2026-09-30" })]
 es("sin viaje", sinViaje([R("a", "T", "1"), R("b", "I", "2", { tc_trip_ids: ["z"] }), R("c", "T", "3", { tc_out_id: "o" }), R("d", "T", "4", { fecha: "2026-01-01" })], D, h).map(r => r.id), ["a"]);
 console.log(`${ok} OK, ${mal} mal`);
 if (process.argv[2]) {
-  const d = JSON.parse(fs.readFileSync(process.argv[2], "utf8")), trips = d["tr:trips"].filter(t => !t.prueba), cartasPorte = d["tr:cartas_porte"];
+  const d = JSON.parse(fs.readFileSync(process.argv[2], "utf8")), trips = d["tr:trips"].filter(t => !t.prueba), cartasPorte = d["tr:cartas_porte"].filter(r => !r.cancelada);
   const ini = Date.now(), aprobar = porAprobar({ trips, cartasPorte, tarifario: d["tr:tarifario"], vehicles: d["tr:vehicles"], desde: D }, h), l = seguimiento({ trips, cartasPorte, aprobar, desde: D }, h);
   console.log(l.length, "viajes", Date.now() - ini, "ms", FILTROS.map(f => f[1] + " " + l.filter(f[2]).length).join(" · "), "· sin viaje", sinViaje(cartasPorte, D, h).length);
   const c = {}; l.forEach(x => { c[x.sigue.que] = (c[x.sigue.que] || 0) + 1; }); console.log(c);

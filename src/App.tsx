@@ -7190,6 +7190,7 @@ export default function App() {
   const [gpsPos, setGpsPos] = useState({ v: [] });    // posicion actual de las unidades (bot)
   const [mantenimientos, setMantenimientos] = useState([]);
   const [cartasPorte, setCartasPorte] = useState([]);   // CFDI registrados por el bot (Mi día)
+  const cartasVigentes = useMemo(() => cartasPorte.filter(r => !r.cancelada), [cartasPorte]);   // sin las canceladas en Facturama
   const [clientesFiscales, setClientesFiscales] = useState([]);   // razones sociales + RFC (alta por el bot)
   const [catalogoFiscal, setCatalogoFiscal] = useState([]);       // catálogo que vive en el código del bot
   const [gpsSin, setGpsSin] = useState({});           // recorridos GPS sin servicio (bot)
@@ -7473,7 +7474,7 @@ export default function App() {
   if (vista !== "admin" && vista !== "operaciones") return <LoginScreen />;
   const esOp = vista === "operaciones";
   return (
-    <>{barra}<AdminApp estados={estados} gpsPos={gpsPos} rol={vista} quien={userInfo?.nombre} cartasPorte={cartasPorte} clientesFiscales={clientesFiscales} catalogoFiscal={catalogoFiscal} onAddFiscal={CFI.add} onUpdFiscal={CFI.upd} gpsSin={gpsSin} gpsResp={gpsResp}
+    <>{barra}<AdminApp estados={estados} gpsPos={gpsPos} rol={vista} quien={userInfo?.nombre} cartasPorte={cartasVigentes} clientesFiscales={clientesFiscales} catalogoFiscal={catalogoFiscal} onAddFiscal={CFI.add} onUpdFiscal={CFI.upd} gpsSin={gpsSin} gpsResp={gpsResp}
       onUpdateCP={CPO.upd} checadas={checadas} gpsKm={gpsKm} cargasComb={esOp ? [] : cargasComb} mantenimientos={mantenimientos} trips={trips} inspections={inspections} vehicles={vehicles} drivers={drivers}
       expenses={esOp ? [] : expenses} outsourced={outsourced} razones={razones} clients={clients} providers={providers}
       schedule={schedule} instructions={instructions} instant={instant}
