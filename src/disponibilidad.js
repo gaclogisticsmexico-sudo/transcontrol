@@ -10,7 +10,6 @@ const ultimaFecha = t => [t.date, ...(t.legs || []).map(l => l.date)].map(x => S
 const restaDias = (hoy, n) => { const d = new Date(hoy + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
 
 export const DIAS_VIGENTE = 2; // igual que en el bot: más viejo es uno que se olvidó cerrar
-const FUERA_SEG = 3 * 3600;
 
 // Momento en que empezó el servicio (epoch seg), para saber si un "Liberar" es posterior
 const inicio = t => {
@@ -20,7 +19,7 @@ const inicio = t => {
 };
 const ruta = t => `${t.client ? t.client + " · " : ""}${t.origin || "?"} → ${t.destination || "?"}`;
 
-export function calcularDisponibilidad({ vehicles, drivers, trips, estados, gpsPos, checadas, freeAt, hoy, ahora }) {
+export function calcularDisponibilidad({ vehicles, drivers, trips, estados, gpsPos, checadas, freeAt, hoy }) {
   const lim = restaDias(hoy, DIAS_VIGENTE);
   const reales = (trips || []).filter(t => !t.prueba);
   const enRuta = reales.filter(t => t.tripStatus === "en_ruta").sort((a, b) => inicio(a) - inicio(b));
@@ -43,8 +42,8 @@ export function calcularDisponibilidad({ vehicles, drivers, trips, estados, gpsP
       r = { estado: "servicio", detalle: `${nombreD(choferActual(viaje))} · ${ruta(viaje)}${viaje.departTime ? ` · salió ${viaje.departTime}` : ""}` };
     } else if (conChofer.length && !libre(v.id, Math.max(...conChofer.map(d => deHoy(d.id).confirmado || 0)))) {
       r = { estado: "chofer", detalle: `La trae ${conChofer.map(d => nombreD(d.id)).join(" y ")}, sin servicio registrado` };
-    } else if (pos && pos.enBase === false && ahora - (pos.movio || 0) < FUERA_SEG && !libre(v.id, pos.movio)) {
-      r = { estado: "fuera", detalle: "Salió de la base y nadie registró servicio" };
+    } else if (pos && pos.enBase === false && !libre(v.id, pos.movio || 0)) {
+      r = { estado: "fuera", detalle: "No está en la base y nadie registró servicio" };
     }
     const pausada = reales.filter(t => t.tripStatus === "en_curso" && unidadActual(t) === v.id && ultimaFecha(t) >= lim).pop();
     unidades[v.id] = { ...r, lugar,

@@ -1962,11 +1962,9 @@ const DISP_OCUPADO = new Set(["servicio", "manual", "horario", "chofer", "fuera"
 
 function CoordAvailability({ vehicles, drivers, schedule, instant, onUpdateInstant, onAddStatusRequest, trips, estados, gpsPos, checadas }) {
   const td = today();
-  const [ahora, setAhora] = useState(Date.now());
-  useEffect(() => { const i = setInterval(() => setAhora(Date.now()), 60000); return () => clearInterval(i); }, []);
   const vs = vehicles.filter(v => v.active), ds = drivers.filter(d => d.active && !d.prueba);
   const schedSlots = schedule.filter(s => s.date === td);
-  const auto = calcularDisponibilidad({ vehicles: vs, drivers: ds, trips, estados, gpsPos, checadas, freeAt: instant.freeAt, hoy: td, ahora: ahora / 1000 });
+  const auto = calcularDisponibilidad({ vehicles: vs, drivers: ds, trips, estados, gpsPos, checadas, freeAt: instant.freeAt, hoy: td });
   const hhmm = seg => new Date(seg * 1000).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Mexico_City" });
 
   // Un servicio en ruta manda; luego lo puesto a mano, el horario y al final lo demás

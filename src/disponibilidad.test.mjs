@@ -26,7 +26,8 @@ r = f({ estados: est({ estado: "espera" }) }); ok("espera", r.choferes.g.estado 
 const gps = x => ({ v: [{ unidad: "ISUZU 44-BP-7L", lugar: "Peñón", hora: "2026-12-22 15:13", enBase: false, movio: ahora - 600, ...x }] });
 r = f({ gpsPos: gps() }); ok("fuera de base sin servicio (placa con guiones)", r.unidades.e.estado === "fuera" && r.unidades.e.lugar.txt === "Peñón");
 ok("en base libre", f({ gpsPos: gps({ enBase: true }) }).unidades.e.estado === "libre");
-ok("estacionada fuera hace rato: libre", f({ gpsPos: gps({ movio: ahora - 5 * 3600 }) }).unidades.e.estado === "libre");
+ok("estacionada fuera hace rato: sigue fuera", f({ gpsPos: gps({ movio: 0 }) }).unidades.e.estado === "fuera");
+ok("fuera pero liberada a mano", f({ gpsPos: gps(), freeAt: { e: "2026-12-22T21:29:00Z" } }).unidades.e.estado === "libre");
 ok("bot viejo sin enBase: libre", f({ gpsPos: gps({ enBase: undefined }) }).unidades.e.estado === "libre");
 r = f({ trips: [viaje({ tripStatus: "en_curso", date: "2026-12-21", leftAt: "Casa" })] }); ok("a medias avisa", r.unidades.r.estado === "libre" && r.unidades.r.aMedias.includes("Casa"));
 const chk = [{ driverId: "g", fecha: hoy, tipo: "entrada", hora: hoy + " 07:00" }];
