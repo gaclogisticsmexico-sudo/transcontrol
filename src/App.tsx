@@ -87,6 +87,7 @@ const USUARIOS = {
   // Operaciones (rol="operaciones": flujo de servicios sin utilidades, socios ni
   // gastos generales). Franco tuvo este rol del 28-oct al 18-dic-2026; se le quito
   // al terminar su relacion con GACS (su correo ya no entra: se cierra la sesion).
+  "lulu@transcontrol.com":         { rol: "operaciones", nombre: "Lourdes González" },
 };
 // Lo que el rol de operaciones NO lee (ni se descarga): reparto de socios,
 // gastos generales y cargas de diesel (con ellas se calcula el margen por viaje)
