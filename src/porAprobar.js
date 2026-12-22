@@ -46,6 +46,15 @@ export function porAprobar({ trips, cartasPorte, tarifario, vehicles, desde }, h
     tareas.push({ id: "l" + r.id, tipo: "ligar", seguro, cfdi: r, servicios, porque, fecha, cliente: servicios[0].client || r.receptor, monto: esFact ? num(r.subtotal) : 0 });
   }
 
+  // Factura ya ligada pero el servicio se quedó «sin facturar»: ligarla de nuevo lo marca, no se factura otra vez
+  for (const r of cartasPorte || []) {
+    if (r.tipo !== "I") continue;
+    const servicios = recientes.filter(t => h.viajesDeCfdi(r).includes(t.id) && (t.billingStatus || "sin_facturar") === "sin_facturar");
+    if (!servicios.length) continue;
+    servicios.forEach(t => conFactura.add(t.id));
+    tareas.push({ id: "k" + r.id, tipo: "ligar", seguro: true, cfdi: r, servicios, porque: "Ya está ligada; falta marcarlo como facturado", fecha: servicios[0].date, cliente: servicios[0].client || r.receptor, monto: num(r.subtotal) });
+  }
+
   // 2) Servicios sin monto con un precio ya conocido
   for (const t of recientes) {
     if (num(t.amount) > 0 || !h.normTxt(t.client) || !h.normTxt(t.origin) || !h.normTxt(t.destination) || conFactura.has(t.id) || ["en_ruta", "en_curso"].includes(t.tripStatus)) continue;

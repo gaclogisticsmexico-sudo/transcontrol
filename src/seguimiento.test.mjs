@@ -1,0 +1,52 @@
+// node src/seguimiento.test.mjs [datos.json] — con las funciones reales de App.tsx
+import fs from "fs";
+import { h } from "./helpersDeApp.test.mjs";
+import { porAprobar } from "./porAprobar.js";
+import { seguimiento, sinViaje, FILTROS } from "./seguimiento.js";
+let ok = 0, mal = 0; const es = (n, a, b) => { const x = JSON.stringify(a) === JSON.stringify(b); x ? ok++ : mal++; if (!x) console.log("✗", n, "→", JSON.stringify(a), "≠", JSON.stringify(b)); };
+const D = "2026-10-01", V = [{ id: "v1", model: "Isuzu", plates: "AA-11" }];
+const T = (id, x) => ({ id, client: "Uno", razonSocialId: "g", origin: "AICM", destination: "Puebla", vehicleId: "v1", date: "2026-12-10", tripStatus: "completado", ...x });
+const todo = (trips, cartasPorte = [], tarifario = []) => { const aprobar = porAprobar({ trips, cartasPorte, tarifario, vehicles: V, desde: D }, h); return Object.fromEntries(seguimiento({ trips, cartasPorte, aprobar, desde: D }, h).map(x => [x.t.id, x])); };
+const uno = (x, c, tar) => todo([T("a", x)], c, tar).a;
+const R = (id, tipo, folio, x) => ({ id, tipo, folio, receptor: "UNO", fecha: "2026-12-10", ...x });
+
+let x = uno({ docNum: "10", amount: 1000, billingStatus: "pagado", metodoPago: "PUE", invoiceNumber: "20" }, [R("r", "T", "10", { tc_trip_id: "a" }), R("s", "I", "20", { tc_trip_id: "a", subtotal: 1000 })]);
+es("completo", [x.carta.estado, x.factura.estado, x.pago.estado, x.falta, x.sigue.que], ["ligada", "ligada", "pagado", [], "listo"]);
+x = uno({}); es("recién hecho: primero la carta porte", [x.falta, x.sigue.que], [["carta", "monto", "factura", "pago"], "carta"]);
+es("sin cliente", uno({ client: "" }).sigue, { que: "datos", l: "Poner cliente" });
+es("sin razón social", uno({ razonSocialId: "" }).sigue.l, "Poner razón social");
+es("no lleva: sigue el monto", [uno({ sinCartaPorte: true }).carta.estado, uno({ sinCartaPorte: true }).sigue.que], ["no_lleva", "monto"]);
+es("docNum 0 no es carta porte", uno({ docNum: "0" }).carta.estado, "falta");
+es("con monto: facturar", uno({ docNum: "10", amount: 900 }).sigue.que, "facturar");
+es("carta porte solo escrita", uno({ docNum: "10" }).carta.estado, "escrita");
+x = uno({ docNum: "30", invoiceNumber: "30", amount: 900, billingStatus: "facturado" }, [R("s", "I", "30", { tc_trip_id: "a", subtotal: 900 })]);
+es("factura con carta porte en uno", [x.carta.estado, x.falta, x.sigue.que], ["en_factura", ["pago"], "cobrar"]);
+x = uno({ invoiceNumber: "31", amount: 900, billingStatus: "facturado" });
+es("facturado sin carta porte: se cobra, pero se ve que falta", [x.sigue.que, x.falta, x.factura.estado], ["cobrar", ["carta", "pago"], "escrita"]);
+x = uno({ invoiceNumber: "77", amount: 900, billingStatus: "facturado", docNum: "1" }, [R("s", "I", "77", { subtotal: 900 })]);
+es("factura encontrada: ligar", [x.sigue.que, x.sigue.tarea.cfdi.folio, x.falta.includes("ligar")], ["ligar", "77", true]);
+x = uno({ docNum: "1", amount: 900 }, [R("s", "I", "77", { subtotal: 900, tc_trip_id: "a" })]);
+es("factura ligada y servicio sin marcar: no se factura otra vez", [x.sigue.que, x.sigue.tarea?.cfdi.folio], ["ligar", "77"]);
+es("folio escrito y servicio sin marcar: no queda como listo", uno({ docNum: "1", amount: 900, invoiceNumber: "8" }).sigue.que === "listo", false);
+es("efectivo por cobrar", (x => [x.factura.estado, x.sigue.que])(uno({ docNum: "1", amount: 900, sinFactura: true, billingStatus: "sin_factura" })), ["efectivo", "cobrar"]);
+es("efectivo pagado: completo", uno({ docNum: "1", amount: 900, billingStatus: "pagado", paymentMethod: "efectivo" }).sigue.que, "listo");
+es("pagado sin factura ni efectivo: buscarla", uno({ docNum: "1", amount: 900, billingStatus: "pagado" }).sigue.que, "buscar");
+es("PPD pagado sin complemento", uno({ docNum: "1", invoiceNumber: "5", amount: 900, billingStatus: "pagado", metodoPago: "PPD" }).sigue.que, "complemento");
+es("en ruta: no se le pide nada", (x => [x.falta, x.sigue.que])(uno({ tripStatus: "en_ruta" })), [[], "abierto"]);
+es("en ruta no cuenta como completo", FILTROS.find(f => f[0] === "listo")[2](uno({ tripStatus: "en_ruta" })), false);
+es("monto sugerido", uno({ docNum: "1" }, [], [{ id: "t", clientName: "UNO", origin: "AICM", destination: "Puebla", unidad: "Isuzu", base: 3000 }]).sigue.tarea.monto, 3000);
+x = todo([T("a", { client: "Dos" }), T("b", { docNum: "1828", date: "2026-12-11" })], [R("r", "T", "1828", { tc_trip_id: "a" })]);
+es("misma carta porte en dos viajes: avisa en los dos", [x.a.avisos[0].otro.id, x.b.avisos[0].otro.id], ["b", "a"]);
+es("una factura en dos viajes no es error", todo([T("a", { invoiceNumber: "9" }), T("b", { invoiceNumber: "9" })]).a.avisos, []);
+es("antes de octubre no sale", Object.keys(todo([T("a", { date: "2026-09-30" })])).length, 0);
+es("sin viaje", sinViaje([R("a", "T", "1"), R("b", "I", "2", { tc_trip_ids: ["z"] }), R("c", "T", "3", { tc_out_id: "o" }), R("d", "T", "4", { fecha: "2026-01-01" })], D, h).map(r => r.id), ["a"]);
+console.log(`${ok} OK, ${mal} mal`);
+if (process.argv[2]) {
+  const d = JSON.parse(fs.readFileSync(process.argv[2], "utf8")), trips = d["tr:trips"].filter(t => !t.prueba), cartasPorte = d["tr:cartas_porte"];
+  const ini = Date.now(), aprobar = porAprobar({ trips, cartasPorte, tarifario: d["tr:tarifario"], vehicles: d["tr:vehicles"], desde: D }, h), l = seguimiento({ trips, cartasPorte, aprobar, desde: D }, h);
+  console.log(l.length, "viajes", Date.now() - ini, "ms", FILTROS.map(f => f[1] + " " + l.filter(f[2]).length).join(" · "), "· sin viaje", sinViaje(cartasPorte, D, h).length);
+  const c = {}; l.forEach(x => { c[x.sigue.que] = (c[x.sigue.que] || 0) + 1; }); console.log(c);
+  l.filter(x => x.avisos.length).forEach(x => console.log("REPETIDA", x.t.date, x.t.client, x.avisos.map(a => a.folio + " también en " + a.otro.date + " " + a.otro.client).join("; ")));
+  l.filter(x => x.sigue.que === "buscar").forEach(x => console.log("PAGADO SIN FACTURA", x.t.date, x.t.client, x.t.amount, x.t.paymentMethod));
+}
+process.exit(mal ? 1 : 0);

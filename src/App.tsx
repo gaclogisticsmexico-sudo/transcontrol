@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useMemo, Fragment, lazy, Suspense } from "react";
 import { calcularDisponibilidad } from "./disponibilidad.js";
 import { porAprobar } from "./porAprobar.js";
+import { seguimiento, sinViaje, FILTROS } from "./seguimiento.js";
 import { TEMA_ADMIN } from "./temaAdmin.js";
 import { TimbrarFactura, TimbrarComplemento } from "./Timbrar.jsx";
 const RecorridoGps = lazy(() => import("./RecorridoGps.jsx")); // trae el mapa: solo se baja al abrirlo
@@ -6597,12 +6598,136 @@ function BandejaAprobar({ tareas, trips, vehicles, tarifario, quien, onUpdate, o
   );
 }
 
+// «Seguimiento» (22-dic-2026): un renglón por viaje, de la carta porte al pago. Las reglas están en seguimiento.js.
+// Al tocar el renglón se abre su detalle: documentos, candidatos para ligar y los editores de siempre.
+function Seguimiento({ trips, cartasPorte, tarifario, vehicles, drivers, razones, clients, quien, onUpdate, onUpdateCP, onUpsertTarifa, irA, verSueltas }) {
+  const [filtro, setFiltro] = useState("");
+  const [mes, setMes] = useState("");
+  const [q, setQ] = useState("");
+  const [cuantos, setCuantos] = useState(40);
+  const [abierto, setAbierto] = useState(null);       // { id, que: ""|"datos"|"monto"|"cobro" }
+  const [ocupado, setOcupado] = useState("");
+  const [timbrando, setTimbrando] = useState(null);
+  const { filas, sueltas } = useMemo(() => {
+    const h = { normTxt, daysSince, modeloUnidad, mismaRuta, tarifasDe, totalTarifa, folioCP, foliosDe, esSinFactura, totalTrip, puntajeCfdi, viajesDeCfdi, amparo: amparoFactura, facturaIncompleta, serviciosParaFactura };
+    const aprobar = porAprobar({ trips, cartasPorte, tarifario, vehicles, desde: INICIO_OPERACIONES }, h);
+    return { filas: seguimiento({ trips, cartasPorte, aprobar, desde: INICIO_OPERACIONES }, h), sueltas: sinViaje(cartasPorte, INICIO_OPERACIONES, h).length };
+  }, [trips, cartasPorte, tarifario, vehicles]);
+  const meses = [...new Set(filas.map(x => x.t.date.slice(0, 7)))];
+  const nombreMes = m => new Date(m + "-15T12:00:00").toLocaleDateString("es-MX", { month: "long", year: "numeric" });
+  const qq = normTxt(q);
+  const base = filas.filter(({ t, carta, factura }) => (!mes || t.date.startsWith(mes))
+    && (!qq || normTxt([t.client, t.origin, t.destination, t.driverName, ...carta.folios, ...factura.folios].join(" ")).includes(qq)));
+  const vistas = base.filter(FILTROS.find(f => f[0] === filtro)[2]);
+  const cambiar = fn => v => { fn(v); setCuantos(40); setAbierto(null); };
+  const abrir = (id, que = "") => setAbierto(a => (a?.id === id && a.que === que ? null : { id, que }));
+  const hacer = async (id, fn) => { setOcupado(id); try { await fn(); } finally { setOcupado(""); } };
+  const nota = x => `${fmtDate(x.date)} · ${x.client || "sin cliente"} · ${x.origin || "?"} → ${x.destination || "?"}`;
+  const ctx = { trips, onUpdate, onUpdateCP, quien };
+  const ligarTarea = x => {
+    const doc = `${x.cfdi.tipo === "I" ? "la factura" : "la carta porte"} ${x.cfdi.folio}`;
+    if ((!x.seguro || x.servicios.length > 1) && !confirm(`¿Ligar ${doc} (${x.cfdi.receptor || "?"}${x.monto ? `, ${fmt$(x.monto)} sin IVA` : ""}) a:\n\n${x.servicios.map(nota).join("\n")}\n\n${x.porque}.`)) return;
+    return x.cfdi.tipo === "I" ? ligarFacturaAViajes(x.cfdi, x.servicios, ctx) : ligarCfdiAViaje(x.cfdi, x.servicios[0], ctx);
+  };
+  const soltarCarta = (r, t) => {
+    if (!confirm(`¿Quitarle la carta porte ${r.folio} a este viaje?\n\n${nota(t)}\n\nQueda sin viaje, para poder ligarla al correcto.`)) return;
+    hacer(t.id, async () => {
+      const quedan = viajesDeCfdi(r).filter(id => id !== t.id);
+      if ((await onUpdateCP(r.id, { tc_trip_id: quedan[0] || "", tc_trip_ids: quedan, ligadoPor: `${quien || "App"} (app) ${today()}` })) === false) return;
+      await onUpdate(t.id, { docNum: foliosDe(t.docNum).filter(f => f !== folioCP(r.folio)).join(", ") });
+    });
+  };
+  const quitarEscrita = (folio, t) => confirm(`¿Quitarle la carta porte ${folio} a este viaje?\n\n${nota(t)}`) && hacer(t.id, () => onUpdate(t.id, { docNum: foliosDe(t.docNum).filter(f => f !== folio).join(", ") }));
+  const ligarCandidato = (r, t, por) => confirm(`¿Ligar ${r.tipo === "I" ? "la factura" : "la carta porte"} ${r.folio} (${r.receptor || "?"}) a este viaje?\n\n${nota(t)}\n\nCoincide: ${por.join(", ")}.`) && hacer(t.id, () => ligarCfdiAViaje(r, t, ctx));
+  const noLlevo = t => confirm(`¿Marcar que este viaje no llevó carta porte?\n\n${nota(t)}`) && hacer(t.id, () => onUpdate(t.id, { sinCartaPorte: true, cpPendiente: false }));
+  const CARTA = { ligada: ["ok", ""], en_factura: ["ok", "va en la factura"], escrita: ["ojo", "escrita, sin ligar"], no_lleva: ["", "No lleva"], falta: ["mal", "Falta"] };
+  const FACT = { ligada: ["ok", ""], escrita: ["ojo", "escrita, sin ligar"], efectivo: ["", "Sin factura"], falta: ["mal", "Falta"] };
+  const celda = (titulo, [clase, txt], folios, extra) => (
+    <div className={"sg-celda " + clase}><i>{titulo}</i>{folios?.length ? <>{folios.join(", ")}{txt && <small>{txt}</small>}</> : txt}{extra && <small>{extra}</small>}</div>
+  );
+  const accion = ({ t, sigue, pago }) => {
+    const b = (l, fn, clase = "btn-a") => <button className={`btn ${clase} btn-sm`} disabled={!!ocupado} onClick={fn}>{ocupado === t.id ? "Guardando…" : l}</button>;
+    if (sigue.que === "ligar") return b(`Ligar ${sigue.tarea.cfdi.tipo === "I" ? "factura" : "carta porte"} ${sigue.tarea.cfdi.folio}`, () => hacer(t.id, () => ligarTarea(sigue.tarea)));
+    if (sigue.que === "datos") return b(sigue.l, () => abrir(t.id, "datos"));
+    if (sigue.que === "carta") return b("Buscar carta porte", () => abrir(t.id));
+    if (sigue.que === "buscar") return b("Buscar factura", () => abrir(t.id));
+    if (sigue.que === "monto") return sigue.tarea
+      ? b(`Usar ${fmt$(sigue.tarea.monto)}`, () => confirm(`¿Ponerle ${fmt$(sigue.tarea.monto)} sin IVA a este viaje?\n\n${nota(t)}\n\n${sigue.tarea.porque}.`) && hacer(t.id, () => onUpdate(t.id, { amount: sigue.tarea.monto, amountBase: sigue.tarea.base, amountExtras: sigue.tarea.extras.map(e => ({ ...e, id: genId() })) })))
+      : b("Poner monto", () => abrir(t.id, "monto"));
+    if (sigue.que === "facturar") return b("Facturar", () => setTimbrando({ tipo: "facturar", cliente: t.client, servicios: [t] }));
+    if (sigue.que === "complemento") return b("Revisar complemento", () => setTimbrando({ tipo: "complemento", cliente: t.client, servicios: [t] }));
+    if (sigue.que === "cobrar") return b(pago.estado === "por_cobrar" ? "Registrar pago" : "Revisar cobro", () => abrir(t.id, "cobro"), "btn-g");
+    return <span className={sigue.que === "listo" ? "sg-ok" : "txt2"}>{sigue.que === "listo" ? "Completo" : (ESTADO_VIAJE[t.tripStatus]?.[1] || "").replace(/^\S+ /, "") || "Sin terminar"}</span>;
+  };
+  const detalle = x => {
+    const { t, carta, factura, avisos } = x, que = abierto.que;
+    const cands = cfdisParaServicio(t, cartasPorte, vehicles, trips).filter(c => (c.r.tipo === "I" ? factura.estado !== "ligada" && factura.estado !== "efectivo" : !carta.regs.length && carta.estado !== "en_factura"));
+    const docs = [...(carta.folios.length ? [["Carta porte", "cartaporte"]] : []), ...(factura.folios.length ? [["Factura", "invoice"]] : []), ...(t.metodoPago === "PPD" ? [["Complemento", "complemento"]] : []), ["Entrega", "delivery"]];
+    return (
+      <div className="sg-det">
+        <div className="sg-bots">
+          {[["datos", "Datos y carta porte"], ["monto", "Monto"], ["cobro", "Factura y cobro"]].map(([k, l]) => <button key={k} className={`btn btn-sm ${que === k ? "btn-a" : "btn-g"}`} aria-pressed={que === k} onClick={() => abrir(t.id, k)}>{l}</button>)}
+          {carta.estado === "falta" && <button className="btn btn-g btn-sm" disabled={!!ocupado} onClick={() => noLlevo(t)}>No llevó carta porte</button>}
+        </div>
+        {que === "datos" && <TripBaseEditor t={t} trips={trips} drivers={drivers} vehicles={vehicles} razones={razones} clients={clients} onUpdate={onUpdate} onDone={() => setAbierto({ id: t.id, que: "" })} />}
+        {que === "monto" && <TripAmountEditor t={t} vehicles={vehicles} onUpdate={onUpdate} tarifario={tarifario} onUpsertTarifa={onUpsertTarifa} onDone={() => setAbierto({ id: t.id, que: "" })} />}
+        {que === "cobro" && <BillingPanel trip={t} onUpdate={onUpdate} />}
+        {!que && <>
+          <p>{[t.driverName, modeloUnidad(t, vehicles), (razones.find(r => r.id === t.razonSocialId) || {}).short, Number(t.amount) > 0 ? `${fmt$(t.amount)} sin IVA` : "sin monto", t.paidDate && t.billingStatus === "pagado" ? `pagado el ${fmtDate(t.paidDate)}` : ""].filter(Boolean).join(" · ")}</p>
+          {avisos.map((a, i) => <p key={i} className="sg-aviso">La carta porte {a.folio} también está en otro viaje: {nota(a.otro)}. Solo uno es el correcto.{carta.regs.some(r => folioCP(r.folio) === a.folio) ? "" : <button className="btn btn-g btn-sm" disabled={!!ocupado} onClick={() => quitarEscrita(a.folio, t)}>Quitarla de este viaje</button>}</p>)}
+          {carta.regs.map(r => <div key={r.id} className="sg-doc"><span>Carta porte {r.folio}{r.receptor ? ` · ${r.receptor}` : ""}{r.fecha ? ` · ${fmtDate(String(r.fecha).slice(0, 10))}` : ""}</span><button className="btn btn-g btn-sm" disabled={!!ocupado} onClick={() => soltarCarta(r, t)}>No es de este viaje</button></div>)}
+          {factura.regs.map(r => <div key={r.id} className="sg-doc"><span>Factura {r.folio} · {r.receptor || "?"} · {fmt$(r.subtotal)} sin IVA{r.fecha ? ` · ${fmtDate(String(r.fecha).slice(0, 10))}` : ""}{viajesDeCfdi(r).length > 1 ? ` · ampara ${viajesDeCfdi(r).length} viajes` : ""}</span></div>)}
+          {cands.length > 0 && <h4>Pueden ser de este viaje</h4>}
+          {cands.map(({ r, por }) => <div key={r.id} className="sg-doc"><span>{r.tipo === "I" ? "Factura" : "Carta porte"} {r.folio} · {r.receptor || "?"}{r.tipo === "I" ? ` · ${fmt$(r.subtotal)} sin IVA` : r.destino ? ` · a ${r.destino}` : ""} · {fmtDate(String(r.fecha_servicio || r.fecha || "").slice(0, 10))}<small>Coincide: {por.join(", ")}</small></span>
+            <button className="btn btn-a btn-sm" disabled={!!ocupado} onClick={() => ligarCandidato(r, t, por)}>Ligar</button></div>)}
+          {!cands.length && (carta.estado === "falta" || factura.estado === "falta") && <p className="txt2">No encontré documentos sueltos que coincidan con este viaje.</p>}
+          <div className="sg-archivos">{docs.map(([l, k]) => <div key={k}><small>{l}</small><PhotoBtn label="Subir" photoKey={[t.id, k]} compact onLoad={k === "complemento" ? () => onUpdate(t.id, { complementoSubido: true }) : undefined} /></div>)}</div>
+        </>}
+      </div>
+    );
+  };
+  const token = () => auth.currentUser?.getIdToken() ?? Promise.resolve("");
+  return (
+    <div className="ap">
+      {timbrando && (timbrando.tipo === "facturar"
+        ? <TimbrarFactura tarea={timbrando} {...{ token, cartasPorte, onUpdate, irA }} cerrar={() => setTimbrando(null)} ligar={(r, s) => ligarFacturaAViajes(r, s, ctx)} />
+        : <TimbrarComplemento tarea={timbrando} token={token} hoy={today()} onUpdate={onUpdate} cerrar={() => setTimbrando(null)} />)}
+      <div className="stitle">Seguimiento</div>
+      <div className="sg-buscar">
+        <input type="search" aria-label="Buscar viaje" placeholder="Buscar cliente, folio, lugar o chofer" value={q} onChange={e => cambiar(setQ)(e.target.value)} />
+        <select aria-label="Mes" value={mes} onChange={e => cambiar(setMes)(e.target.value)}><option value="">Desde octubre</option>{meses.map(m => <option key={m} value={m}>{nombreMes(m)}</option>)}</select>
+      </div>
+      <div className="pill-tabs">
+        {FILTROS.map(([k, l, f]) => <button key={k} type="button" className={`pill-tab ${filtro === k ? "act" : ""}`} aria-pressed={filtro === k} onClick={() => cambiar(setFiltro)(k)}>{l} {base.filter(f).length}</button>)}
+      </div>
+      {sueltas > 0 && <div className="sg-sueltas"><span>Hay {sueltas} cartas porte y facturas que no son de ningún viaje.</span><button className="btn btn-g btn-sm" onClick={verSueltas}>Buscarles viaje</button></div>}
+      <div className="sg">
+        <div className="sg-fila sg-cab"><span>Viaje</span><span>Carta porte</span><span>Factura</span><span>Pago</span><span>Qué sigue</span></div>
+        {vistas.slice(0, cuantos).map(x => { const { t, pago, avisos } = x, si = abierto?.id === t.id; return (
+          <div key={t.id} className={si ? "sg-abierta" : ""}>
+            <div className="sg-fila">
+              <button type="button" className="sg-viaje" aria-expanded={si} onClick={() => setAbierto(si ? null : { id: t.id, que: "" })}><b>{t.client || "Sin cliente"}</b><small>{fmtDate(t.date)} · {t.origin || "?"} → {t.destination || "?"}</small></button>
+              {celda("Carta porte", CARTA[x.carta.estado], x.carta.folios, avisos.length ? "repetida en otro viaje" : "")}
+              {celda("Factura", FACT[x.factura.estado], x.factura.folios, pago.total ? fmt$(pago.total) : "")}
+              {celda("Pago", pago.estado === "pagado" ? ["ok", "Pagado"] : pago.estado === "por_cobrar" ? [pago.dias > 30 ? "mal" : "ojo", "Por cobrar"] : ["", "—"], null, pago.estado === "por_cobrar" ? `hace ${pago.dias} días` : x.falta.includes("complemento") ? "falta complemento" : "")}
+              <div className="sg-accion">{accion(x)}</div>
+            </div>
+            {si && detalle(x)}
+          </div>); })}
+        {!vistas.length && <div className="txt2" style={{ textAlign: "center", padding: 24 }}>Ningún viaje con esos filtros.</div>}
+        {vistas.length > cuantos && <div className="sg-mas"><button className="btn btn-g btn-sm" onClick={() => setCuantos(n => n + 40)}>Ver {Math.min(40, vistas.length - cuantos)} más de {vistas.length - cuantos}</button></div>}
+      </div>
+    </div>
+  );
+}
+
 function MiDia({ trips, outsourced, drivers, vehicles, razones, clients, tarifario, cartasPorte, gpsSin, gpsResp, quien,
-  onUpdate, onUpsertTarifa, onUpdateCP, onUpdateOut, irA }) {
+  onUpdate, onUpsertTarifa, onUpdateCP, onUpdateOut, irA, vistaInicial }) {
   const [abierto, setAbierto] = useState(null);       // {id, que: "datos"|"monto"|"cobro"}
   const [ligando, setLigando] = useState(null);       // id de la carta porte con el selector abierto
   const [eleccion, setEleccion] = useState("");
-  const [vista, setVista] = useState("aprobar");
+  const [vista, setVista] = useState(vistaInicial || "aprobar");
+  const [cuantasSueltas, setCuantasSueltas] = useState(30);
   const [gpsAbierto, setGpsAbierto] = useState(null); // recorrido con el mapa abierto
   const recientes = trips.filter(t => String(t.date || "") >= INICIO_OPERACIONES);
 
@@ -6724,7 +6849,7 @@ function MiDia({ trips, outsourced, drivers, vehicles, razones, clients, tarifar
 
       {tarjeta({ titulo: "Cartas porte y facturas de Facturama sin ligar a un servicio", n: sueltas.length, color: "var(--blue, #2563eb)", clave: "cfdi", children: (<>
         <div className="fcol gap8">
-          {sueltas.slice(0, 30).map(r => {
+          {sueltas.slice(0, cuantasSueltas).map(r => {
             const esFact = r.tipo === "I";
             const am = esFact ? amparoFactura(r, trips) : null;
             const pf = esFact ? serviciosParaFactura(r, trips) : null;
@@ -6792,6 +6917,7 @@ function MiDia({ trips, outsourced, drivers, vehicles, razones, clients, tarifar
               </div>
             );
           })}
+          {sueltas.length > cuantasSueltas && <button className="btn btn-g btn-sm" onClick={() => setCuantasSueltas(n => n + 30)}>Ver más ({sueltas.length - cuantasSueltas})</button>}
         </div>
       </>) })}
 
@@ -6939,7 +7065,8 @@ function MenuLado({ tabs, tab, setTab, quien }) {
 function AdminApp({ estados, gpsPos, rol = "admin", quien, cartasPorte, clientesFiscales, catalogoFiscal, onAddFiscal, onUpdFiscal, gpsSin, gpsResp, onUpdateCP, checadas, gpsKm, cargasComb, mantenimientos, trips, inspections, vehicles, drivers, expenses, outsourced, razones, clients, providers, schedule, instructions, instant, socios, distributions, tarifario, onAdd, onUpdate, onDelete, onAddIns, onSaveExpenses, onAddOut, onUpdateOut, onDeleteOut, onSaveVehicles, onSaveDrivers, onSaveRazones, onSaveClients, onSaveProviders, onUpdateInstant, onAddStatusRequest, onResolveInspection, onDeleteInspection, onSaveSocios, onAddDistribution, onUpdDistribution, onUpsertTarifa, onUpdTarifa, saveTarifario, onDeleteTarifa, onLogout, verPrueba, nPrueba, onToggleVerPrueba, noJuntar, onJuntarClientes, onNoJuntar }) {
   const esOp = rol === "operaciones";
   const [tab, setTabCrudo] = useState("midia");
-  const setTab = id => { setTabCrudo(id); window.scrollTo(0, 0); };
+  const [vistaHoy, setVistaHoy] = useState("");   // con qué lista abre «Hoy» cuando se llega desde otra pantalla
+  const setTab = (id, vista = "") => { setVistaHoy(typeof vista === "string" ? vista : ""); setTabCrudo(id); window.scrollTo(0, 0); };
   const activeIssues = inspections.filter(i => i.issues && !i.resolved).length;
   const mk = nowMon();
   // Pendientes del Cierre del mes: sin monto, por facturar, efectivo o facturado
@@ -6954,7 +7081,7 @@ function AdminApp({ estados, gpsPos, rol = "admin", quien, cartasPorte, clientes
   const nCompl = trips.filter(t => t.metodoPago === "PPD" && t.billingStatus === "facturado").length;
   // El menú va por grupos (22-dic-2026): el mismo orden a la izquierda en la PC y en «Más» del celular
   const todas = [
-    { id: "midia", l: "Hoy", ic: "check" },
+    { id: "midia", l: "Hoy", ic: "check" }, { id: "seguimiento", l: "Seguimiento", ic: "list" },
     { id: "viajes", l: "Viajes", g: "Servicios", ic: "truck" }, { id: "disponib", l: "Disponibilidad", g: "Servicios" }, { id: "tercerizados", l: "Tercerizados", g: "Servicios" }, { id: "tarifario", l: "Tarifario", g: "Servicios" },
     { id: "pendientes", l: "Cierre del mes", corto: "Cierre", n: pendCount, g: "Facturación", ic: "doc" }, { id: "complementos", l: "Complementos", n: nCompl, g: "Facturación" }, { id: "fiscales", l: "Datos fiscales", g: "Facturación" },
     { id: "clientes", l: "Clientes", g: "Cobranza", ic: "user" }, { id: "cuentas-prov", l: "Cuentas de proveedor", g: "Cobranza" }, { id: "repetidos", l: "Clientes repetidos", g: "Cobranza" },
@@ -6965,7 +7092,7 @@ function AdminApp({ estados, gpsPos, rol = "admin", quien, cartasPorte, clientes
   ];
   // Operaciones: lo del dia a dia, sin Panel/Dashboard (utilidad), Socios,
   // Forecast, Análisis de gastos, Financiero ni Config (razones, catálogos)
-  const PESTANAS_OP = ["midia", "viajes", "pendientes", "complementos", "clientes", "fiscales", "repetidos", "tercerizados", "cuentas-prov",
+  const PESTANAS_OP = ["midia", "seguimiento", "viajes", "pendientes", "complementos", "clientes", "fiscales", "repetidos", "tercerizados", "cuentas-prov",
     "tarifario", "checador", "flota", "conductores", "unidades", "inspecciones", "disponib"];
   const tabs = esOp ? todas.filter(t => PESTANAS_OP.includes(t.id)) : todas;
 
@@ -6996,11 +7123,12 @@ function AdminApp({ estados, gpsPos, rol = "admin", quien, cartasPorte, clientes
           <button className="btn btn-g btn-sm" onClick={onLogout}><Ico path={IC.logout} size={14} /> Salir</button>
         </div>
       </div>
-      <NavMovil tabs={tabs} principales={["midia", "viajes", "pendientes", "clientes"]} tab={tab} setTab={setTab} />
+      <NavMovil tabs={tabs} principales={["midia", "seguimiento", "viajes", "clientes"]} tab={tab} setTab={setTab} />
       <div className="adm-cont" style={{ paddingTop: 8 }}>
         {tab === "midia" && <MiDia trips={trips} outsourced={outsourced} drivers={drivers} vehicles={vehicles} razones={razones}
           clients={clients} tarifario={tarifario} cartasPorte={cartasPorte} gpsSin={gpsSin} gpsResp={gpsResp} quien={quien}
-          onUpdate={onUpdate} onUpsertTarifa={onUpsertTarifa} onUpdateCP={onUpdateCP} onUpdateOut={onUpdateOut} irA={setTab} />}
+          onUpdate={onUpdate} onUpsertTarifa={onUpsertTarifa} onUpdateCP={onUpdateCP} onUpdateOut={onUpdateOut} irA={setTab} vistaInicial={vistaHoy} />}
+        {tab === "seguimiento" && <Seguimiento {...{ trips, cartasPorte, tarifario, vehicles, drivers, razones, clients, quien, onUpdate, onUpdateCP, onUpsertTarifa }} irA={setTab} verSueltas={() => setTab("midia", "cfdi")} />}
         {tab === "panel" && !esOp && <AdminPanel trips={trips} outsourced={outsourced} expenses={expenses} checadas={checadas} gpsKm={gpsKm} vehicles={vehicles} />}
         {tab === "checador" && <AdminChecador checadas={checadas} drivers={drivers} />}
         {tab === "flota" && <AdminFlota gpsKm={gpsKm} cargasComb={cargasComb} mantenimientos={mantenimientos} vehicles={vehicles} expenses={expenses} trips={trips} />}
