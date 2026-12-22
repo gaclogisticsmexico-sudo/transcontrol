@@ -1,5 +1,6 @@
-import { useState, useEffect, useRef, useMemo, Fragment } from "react";
+import { useState, useEffect, useRef, useMemo, Fragment, lazy, Suspense } from "react";
 import { calcularDisponibilidad } from "./disponibilidad.js";
+const RecorridoGps = lazy(() => import("./RecorridoGps.jsx")); // trae el mapa: solo se baja al abrirlo
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from "recharts";
 import { initializeApp } from "firebase/app";
 import { initializeFirestore, doc, getDoc, setDoc, deleteDoc, onSnapshot, runTransaction } from "firebase/firestore";
@@ -6524,6 +6525,7 @@ function MiDia({ trips, outsourced, drivers, vehicles, razones, clients, tarifar
   const [ligando, setLigando] = useState(null);       // id de la carta porte con el selector abierto
   const [eleccion, setEleccion] = useState("");
   const [vista, setVista] = useState("todo");
+  const [gpsAbierto, setGpsAbierto] = useState(null); // recorrido con el mapa abierto
   const recientes = trips.filter(t => String(t.date || "") >= INICIO_OPERACIONES);
 
   // 1) Servicios que les falta captura (lo que suben los choferes)
@@ -6541,7 +6543,8 @@ function MiDia({ trips, outsourced, drivers, vehicles, razones, clients, tarifar
     .sort((a, b) => String(b.fecha || "").localeCompare(String(a.fecha || "")));
   // 4) Unidades que se movieron sin servicio (el bot ya le preguntó al chofer)
   const contestadas = new Set((gpsResp || []).map(r => r.clave));
-  const sinServicio = Object.entries(gpsSin?.dias || {}).flatMap(([, items]) => items || [])
+  // Un renglón por recorrido (antes salía repetido, uno por cada chofer que checó cerca)
+  const sinServicio = [...new Map(Object.values(gpsSin?.dias || {}).flatMap(items => items || []).map(r => [r.clave, r])).values()]
     .filter(r => !contestadas.has(r.clave)).sort((a, b) => String(b.fecha + b.inicio).localeCompare(String(a.fecha + a.inicio)));
   // 5) Cobranza por cliente (lo facturado o en efectivo que no se ha cobrado)
   const porCliente = {};
@@ -6572,7 +6575,13 @@ function MiDia({ trips, outsourced, drivers, vehicles, razones, clients, tarifar
     if (r.tipo !== "I" && r.folio) await onUpdateOut(o.id, { cartaPorteFolio: String(r.folio) });
     setLigando(null); setEleccion("");
   };
-  const lugar = (r, lado) => r[lado] || (r[lado + "_cp"] ? `CP ${r[lado + "_cp"]}` : "?");
+  // El nombre conocido (AIFA, AICM...); si no, a quién va y colonia, municipio y
+  // estado (los pone el bot con el catálogo del SAT). El CP solo si no hay más.
+  const lugar = (r, lado) => {
+    const zona = [r[lado + "_nombre"], r[lado + "_zona"]].filter(Boolean).join(" · ");
+    if (r[lado]) return r.origen === r.destino && zona ? `${r[lado]} (${zona})` : r[lado];
+    return zona || (r[lado + "_cp"] ? `CP ${r[lado + "_cp"]}` : "?");
+  };
   const telChofer = r => String(r.tel || (drivers.find(d => d.id === r.driverId) || {}).phone || "").replace(/\D/g, "").slice(-10);
   const resumen = t => `${fmtDate(t.date)} · ${t.client || "(sin cliente)"} · ${t.origin || "?"} → ${t.destination || "?"}${t.driverName ? ` · ${String(t.driverName).split(" ")[0]}` : ""}`;
 
@@ -6701,23 +6710,40 @@ function MiDia({ trips, outsourced, drivers, vehicles, razones, clients, tarifar
       </>) })}
 
       {tarjeta({ titulo: "📍 Unidades que se movieron sin servicio capturado", n: sinServicio.length, color: "var(--red)", clave: "gps", children: (<>
-        <div className="tsm txt2 mb8">El bot ya le preguntó al chofer por WhatsApp; si no ha contestado, márcale.</div>
+        <div className="tsm txt2 mb8">El bot ya le preguntó al chofer por WhatsApp; si no ha contestado, márcale. Con "Ver recorrido" ves horas, paradas y el mapa.</div>
         <div className="fcol gap8">
           {sinServicio.slice(0, 30).map(r => {
-            const tel = telChofer(r);
-            const msg = `Hola ${String(r.chofer || "").split(" ")[0]}, el GPS marcó un recorrido de la ${r.unidad} el ${fmtDate(r.fecha)} de ${r.inicio} a ${r.fin || "?"} (${r.km} km) sin servicio capturado. ¿Qué fue?`;
+            const choferes = r.choferes || [{ nombre: r.chofer, driverId: r.driverId, tel: r.tel }];
+            const corto = n => String(n || "?").split(" ").slice(0, 2).join(" ");
+            const ver = gpsAbierto === r.clave;
             return (
-              <div key={r.clave} className="flex aic jb wrap gap8" style={{ borderBottom: "1px solid var(--border)", paddingBottom: 8 }}>
-                <div>
-                  <div style={{ fontWeight: 700 }}>{String(r.chofer || "?").split(" ").slice(0, 2).join(" ")} · {r.unidad}</div>
-                  <div className="tsm txt2">{fmtDate(r.fecha)} · {r.inicio} a {r.fin || "?"} · {r.km} km{r.lugares ? ` · 📍 ${r.lugares}` : ""}</div>
-                </div>
-                {tel.length === 10 && (
-                  <div className="flex gap4">
-                    <a className="btn btn-g btn-sm" href={`tel:+52${tel}`}>📞 Llamar</a>
-                    <a className="btn btn-gr btn-sm" href={`https://wa.me/52${tel}?text=${encodeURIComponent(msg)}`} target="_blank" rel="noopener noreferrer">💬 WhatsApp</a>
+              <div key={r.clave} style={{ borderBottom: "1px solid var(--border)", paddingBottom: 8 }}>
+                <div className="flex aic jb wrap gap8">
+                  <div>
+                    <div style={{ fontWeight: 700 }}>🚚 {r.unidad}</div>
+                    <div className="tsm txt2">{fmtDate(r.fecha)} · {r.inicio} a {r.fin || "?"} · {r.km} km{r.lugares ? ` · 📍 ${r.lugares}` : ""}</div>
                   </div>
-                )}
+                  <button className="btn btn-g btn-sm" onClick={() => setGpsAbierto(ver ? null : r.clave)}>{ver ? "▲ Ocultar" : "🗺️ Ver recorrido"}</button>
+                </div>
+                <div className="fcol gap4 mt4">
+                  {choferes.length > 1 && <div className="tsm txt2">El GPS no dice quién manejaba. Pudo ser:</div>}
+                  {choferes.map(c => {
+                    const tel = telChofer(c);
+                    const msg = `Hola ${String(c.nombre || "").split(" ")[0]}, el GPS marcó un recorrido de la ${r.unidad} el ${fmtDate(r.fecha)} de ${r.inicio} a ${r.fin || "?"} (${r.km} km) sin servicio capturado. ¿Qué fue?`;
+                    return (
+                      <div key={c.driverId || c.nombre} className="flex aic jb wrap gap8">
+                        <span className="tsm">👤 <b>{corto(c.nombre)}</b>{c.porque ? <span className="txt2"> · {c.porque}</span> : null}</span>
+                        {tel.length === 10 && (
+                          <div className="flex gap4">
+                            <a className="btn btn-g btn-sm" href={`tel:+52${tel}`}>📞 Llamar</a>
+                            <a className="btn btn-gr btn-sm" href={`https://wa.me/52${tel}?text=${encodeURIComponent(msg)}`} target="_blank" rel="noopener noreferrer">💬 WhatsApp</a>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                {ver && <Suspense fallback={<div className="tsm txt2 mt8">Cargando mapa…</div>}><RecorridoGps clave={r.clave} leer={k => ld("tr:gps_ruta:" + k, null)} /></Suspense>}
               </div>
             );
           })}
