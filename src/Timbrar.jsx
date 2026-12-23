@@ -4,13 +4,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 const BOT = import.meta.env.VITE_BOT_URL || "https://web-production-e473f.up.railway.app";
-const pesos = v => "$" + Number(v || 0).toLocaleString("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const fecha = s => (s ? new Date(String(s).slice(0, 10) + "T12:00:00").toLocaleDateString("es-MX", { day: "numeric", month: "short", year: "numeric" }) : "—");
+export const pesos = v => "$" + Number(v || 0).toLocaleString("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const fecha = s => (s ? new Date(String(s).slice(0, 10) + "T12:00:00").toLocaleDateString("es-MX", { day: "numeric", month: "short", year: "numeric" }) : "—");
 const folios = t => String(t.invoiceNumber || "").split(/[,/;]/).map(x => x.trim()).filter(Boolean);
 const digitos = x => String(x).replace(/\D/g, "");
 const redondo = n => Math.round(n * 100) / 100;
 
-async function pedir(token, ruta, datos) {
+export async function pedir(token, ruta, datos) {
   let r;
   try {
     r = await fetch(`${BOT}/admin/tc/${ruta}`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + (await token()) }, body: JSON.stringify(datos) });
@@ -20,7 +20,7 @@ async function pedir(token, ruta, datos) {
   return r.json().catch(() => ({ ok: false, error: "El bot no contestó bien. Revisa en Facturama antes de volver a intentar.", dudoso: datos.modo === "timbrar" }));
 }
 
-function Ventana({ titulo, ocupado, cerrar, children, pie }) {
+export function Ventana({ titulo, ocupado, cerrar, children, pie }) {
   const caja = useRef(null);
   useEffect(() => {
     const antes = document.activeElement;

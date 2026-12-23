@@ -117,4 +117,16 @@ body:has(.adm-raiz){background:#f4f6f9}
 .sg-accion .btn{width:100%;justify-content:center;min-height:42px!important}
 .sg-det{padding:2px 12px 14px}.sg-bots .btn{min-height:40px!important}
 }
+.av{display:grid;gap:18px}.av h3{font-size:16px;font-weight:700;margin-bottom:8px}.av section{min-width:0}.av .card{margin:0}
+.av-tira{display:flex;align-items:center;gap:8px;padding:10px 14px;margin-bottom:12px;background:#fff;border:1px solid var(--border);border-radius:12px}.av-tira p{flex:1;min-width:0;font-size:14px}.av-tira.imp{background:#fff7e6;border-color:#f3c677}
+.av-tira .btn{flex:none;min-height:40px}.av-activo{order:1}
+@media(max-width:700px){.av-tira{margin:10px 16px 0}}
+.av-pasos{margin:8px 0 0 20px;display:grid;gap:6px;font-size:15px}.av details{margin-top:12px}.av summary{cursor:pointer;padding:8px 0}
+.av-pagos{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))}
+.av-pago{display:grid;gap:6px;align-content:start;background:#fff;border:1px solid var(--border);border-radius:12px;padding:14px 16px;font-size:14px;overflow-wrap:anywhere}.av-pago ul{list-style:none}
+.av-cab{display:flex;align-items:baseline;justify-content:space-between;gap:6px 12px;flex-wrap:wrap}.av-pago .av-cab>b{font-size:20px;color:var(--navy);font-variant-numeric:tabular-nums}
+.av-bots{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.av-bots .btn{flex:1 1 auto;min-height:44px;justify-content:center}.av .card .av-bots .btn{flex:0 1 auto}
+.av-dia{display:grid;gap:4px;font-weight:600}.av-ojo{color:#8a4b00;background:#fff7e6;border-radius:8px;padding:8px 10px;white-space:pre-line}.av-ok{color:#14613a;background:#e9f7ef;border-radius:8px;padding:8px 10px;white-space:pre-line}
+.av-aviso{padding:11px 16px;font-size:14px;overflow-wrap:anywhere}.av-aviso+.av-aviso{border-top:1px solid #eef1f5}.av-aviso p{white-space:pre-line;color:var(--txt2);margin-top:3px}.av-aviso time{font-size:13px;color:var(--txt2)}.av-aviso .btn{margin-top:8px}
+.av-foto{display:block;max-width:100%;margin:0 auto;border-radius:8px}
 `;

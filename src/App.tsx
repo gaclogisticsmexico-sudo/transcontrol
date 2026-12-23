@@ -4,6 +4,7 @@ import { porAprobar } from "./porAprobar.js";
 import { seguimiento, sinViaje, FILTROS } from "./seguimiento.js";
 import { TEMA_ADMIN } from "./temaAdmin.js";
 import { TimbrarFactura, TimbrarComplemento } from "./Timbrar.jsx";
+import { useAvisos, TiraAvisos, PantallaAvisos } from "./Avisos.jsx";
 const RecorridoGps = lazy(() => import("./RecorridoGps.jsx")); // trae el mapa: solo se baja al abrirlo
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from "recharts";
 import { initializeApp } from "firebase/app";
@@ -368,6 +369,7 @@ body{background:var(--bg);color:var(--txt);font-family:'Barlow',sans-serif;font-
 
 const IC = {
   cal:["M4 5h16v16H4z","M4 10h16M9 3v4M15 3v4"],doc:["M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z","M14 3v5h5M9 13h6M9 17h4"],mas:"M4 7h16M4 12h16M4 17h16",
+  bell:["M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9","M13.7 21a2 2 0 01-3.4 0"],
   home:"M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z",
   plus:"M12 5v14M5 12h14",list:"M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
   check:"M20 6L9 17l-5-5",
@@ -7067,6 +7069,17 @@ function AdminApp({ estados, gpsPos, rol = "admin", quien, cartasPorte, clientes
   const [tab, setTabCrudo] = useState("midia");
   const [vistaHoy, setVistaHoy] = useState("");   // con qué lista abre «Hoy» cuando se llega desde otra pantalla
   const setTab = (id, vista = "") => { setVistaHoy(typeof vista === "string" ? vista : ""); setTabCrudo(id); window.scrollTo(0, 0); };
+  // Avisos de la app (Avisos.jsx). Al tocar uno abre su pantalla: ?ir=… si estaba cerrada, mensaje si ya estaba abierta
+  const token = () => auth.currentUser?.getIdToken() ?? Promise.resolve("");
+  const avisos = useAvisos(token);
+  const irAviso = d => (["aprobar", "captura", "cfdi"].includes(d) ? setTab("midia", d) : setTab("avisos"));
+  useEffect(() => {
+    const d = new URLSearchParams(window.location.search).get("ir");
+    if (d) { window.history.replaceState(null, "", window.location.pathname); irAviso(d); }
+    const oir = e => e.data?.tipo === "ir" && irAviso(e.data.ir);
+    navigator.serviceWorker?.addEventListener("message", oir);
+    return () => navigator.serviceWorker?.removeEventListener("message", oir);
+  }, []);
   const activeIssues = inspections.filter(i => i.issues && !i.resolved).length;
   const mk = nowMon();
   // Pendientes del Cierre del mes: sin monto, por facturar, efectivo o facturado
@@ -7081,7 +7094,7 @@ function AdminApp({ estados, gpsPos, rol = "admin", quien, cartasPorte, clientes
   const nCompl = trips.filter(t => t.metodoPago === "PPD" && t.billingStatus === "facturado").length;
   // El menú va por grupos (22-dic-2026): el mismo orden a la izquierda en la PC y en «Más» del celular
   const todas = [
-    { id: "midia", l: "Hoy", ic: "check" }, { id: "seguimiento", l: "Seguimiento", ic: "list" },
+    { id: "midia", l: "Hoy", ic: "check" }, { id: "seguimiento", l: "Seguimiento", ic: "list" }, { id: "avisos", l: "Avisos y pagos", n: avisos.datos?.porConfirmar || 0, ic: "bell" },
     { id: "viajes", l: "Viajes", g: "Servicios", ic: "truck" }, { id: "disponib", l: "Disponibilidad", g: "Servicios" }, { id: "tercerizados", l: "Tercerizados", g: "Servicios" }, { id: "tarifario", l: "Tarifario", g: "Servicios" },
     { id: "pendientes", l: "Cierre del mes", corto: "Cierre", n: pendCount, g: "Facturación", ic: "doc" }, { id: "complementos", l: "Complementos", n: nCompl, g: "Facturación" }, { id: "fiscales", l: "Datos fiscales", g: "Facturación" },
     { id: "clientes", l: "Clientes", g: "Cobranza", ic: "user" }, { id: "cuentas-prov", l: "Cuentas de proveedor", g: "Cobranza" }, { id: "repetidos", l: "Clientes repetidos", g: "Cobranza" },
@@ -7092,7 +7105,7 @@ function AdminApp({ estados, gpsPos, rol = "admin", quien, cartasPorte, clientes
   ];
   // Operaciones: lo del dia a dia, sin Panel/Dashboard (utilidad), Socios,
   // Forecast, Análisis de gastos, Financiero ni Config (razones, catálogos)
-  const PESTANAS_OP = ["midia", "seguimiento", "viajes", "pendientes", "complementos", "clientes", "fiscales", "repetidos", "tercerizados", "cuentas-prov",
+  const PESTANAS_OP = ["midia", "seguimiento", "avisos", "viajes", "pendientes", "complementos", "clientes", "fiscales", "repetidos", "tercerizados", "cuentas-prov",
     "tarifario", "checador", "flota", "conductores", "unidades", "inspecciones", "disponib"];
   const tabs = esOp ? todas.filter(t => PESTANAS_OP.includes(t.id)) : todas;
 
@@ -7120,12 +7133,14 @@ function AdminApp({ estados, gpsPos, rol = "admin", quien, cartasPorte, clientes
             </button>
           )}
           {!esOp && <button className="btn btn-g btn-sm" title="Exportar copia de seguridad" onClick={exportBackup}>Respaldo</button>}
-          <button className="btn btn-g btn-sm" onClick={onLogout}><Ico path={IC.logout} size={14} /> Salir</button>
+          <button className="btn btn-g btn-sm" onClick={async () => { await avisos.alSalir(); onLogout(); }}><Ico path={IC.logout} size={14} /> Salir</button>
         </div>
       </div>
       <NavMovil tabs={tabs} principales={["midia", "seguimiento", "viajes", "clientes"]} tab={tab} setTab={setTab} />
       <div className="adm-cont" style={{ paddingTop: 8 }}>
-        {tab === "midia" && <MiDia trips={trips} outsourced={outsourced} drivers={drivers} vehicles={vehicles} razones={razones}
+        {tab === "midia" && <TiraAvisos avisos={avisos} verAvisos={() => setTab("avisos")} />}
+        {tab === "avisos" && <PantallaAvisos avisos={avisos} token={token} ir={irAviso} />}
+        {tab === "midia" && <MiDia key={vistaHoy} trips={trips} outsourced={outsourced} drivers={drivers} vehicles={vehicles} razones={razones}
           clients={clients} tarifario={tarifario} cartasPorte={cartasPorte} gpsSin={gpsSin} gpsResp={gpsResp} quien={quien}
           onUpdate={onUpdate} onUpsertTarifa={onUpsertTarifa} onUpdateCP={onUpdateCP} onUpdateOut={onUpdateOut} irA={setTab} vistaInicial={vistaHoy} />}
         {tab === "seguimiento" && <Seguimiento {...{ trips, cartasPorte, tarifario, vehicles, drivers, razones, clients, quien, onUpdate, onUpdateCP, onUpsertTarifa }} irA={setTab} verSueltas={() => setTab("midia", "cfdi")} />}
