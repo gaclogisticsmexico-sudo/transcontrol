@@ -22,6 +22,8 @@ es("con monto: facturar", uno({ docNum: "10", amount: 900 }).sigue.que, "factura
 es("carta porte solo escrita", uno({ docNum: "10" }).carta.estado, "escrita");
 x = uno({ docNum: "30", invoiceNumber: "30", amount: 900, billingStatus: "facturado" }, [R("s", "I", "30", { tc_trip_id: "a", subtotal: 900 })]);
 es("factura con carta porte en uno", [x.carta.estado, x.falta, x.sigue.que], ["en_factura", ["pago"], "cobrar"]);
+es("la factura ligada trae la carta porte aunque nadie la escriba", (x => [x.carta.estado, x.carta.folios])(uno({ invoiceNumber: "30", amount: 900, billingStatus: "facturado" }, [R("s", "I", "30", { tc_trip_id: "a", subtotal: 900, placa: "AA11" })])), ["en_factura", ["30"]]);
+es("factura ligada sin unidad: sigue faltando", uno({ invoiceNumber: "30", amount: 900, billingStatus: "facturado" }, [R("s", "I", "30", { tc_trip_id: "a", subtotal: 900 })]).carta.estado, "falta");
 x = uno({ invoiceNumber: "31", amount: 900, billingStatus: "facturado" });
 es("facturado sin carta porte: se cobra, pero se ve que falta", [x.sigue.que, x.falta, x.factura.estado], ["cobrar", ["carta", "pago"], "escrita"]);
 x = uno({ invoiceNumber: "77", amount: 900, billingStatus: "facturado", docNum: "1" }, [R("s", "I", "77", { subtotal: 900 })]);

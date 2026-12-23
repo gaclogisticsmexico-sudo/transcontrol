@@ -27,6 +27,8 @@ export function seguimiento({ trips, cartasPorte, aprobar, desde }, h) {
     const abierto = ABIERTOS.includes(t.tripStatus), bs = t.billingStatus || "sin_facturar";
 
     const foliosCp = [...new Set([...cps.map(r => h.folioCP(r.folio)), ...escritos].filter(Boolean))];
+    // La factura ligada que trae unidad u operador es un ingreso con carta porte adentro
+    if (!foliosCp.length) facs.filter(r => r.placa || r.operador).forEach(r => { const f = h.folioCP(r.folio); if (f) foliosCp.push(f); });
     const deFactura = foliosCp.length > 0 && !cps.length && foliosCp.every(f => foliosFac.includes(f) || facs.some(r => h.folioCP(r.folio) === f));
     const carta = { folios: foliosCp, regs: cps,
       estado: cps.length ? "ligada" : deFactura ? "en_factura" : foliosCp.length ? "escrita" : t.sinCartaPorte || AJUSTE.test(t.origin || "") ? "no_lleva" : "falta" };
