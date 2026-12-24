@@ -5,7 +5,7 @@ import { seguimiento, sinViaje, FILTROS } from "./seguimiento.js";
 import { TEMA_ADMIN } from "./temaAdmin.js";
 import { TimbrarFactura, TimbrarComplemento } from "./Timbrar.jsx";
 import ChatChofer from "./ChatChofer.jsx";
-import { useAvisos, TiraAvisos, PantallaAvisos, irPendiente } from "./Avisos.jsx";
+import { useAvisos, AvisosChofer, TiraAvisos, PantallaAvisos, irPendiente } from "./Avisos.jsx";
 const RecorridoGps = lazy(() => import("./RecorridoGps.jsx")); // trae el mapa: solo se baja al abrirlo
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from "recharts";
 import { initializeApp } from "firebase/app";
@@ -270,6 +270,7 @@ body{background:var(--bg);color:var(--txt);font-family:'Barlow',sans-serif;font-
 .kpi{text-align:center}
 .kv{font-family:'Barlow Condensed',sans-serif;font-size:32px;font-weight:800;color:var(--amber)}
 .kl{font-size:11px;color:var(--txt2);text-transform:uppercase;letter-spacing:.05em;margin-top:2px}
+.av-chofer{margin:12px;padding:12px 14px;border:1px solid var(--amber);border-radius:12px;background:#f59e0b14;font-size:16px;line-height:1.4}.av-chofer p{margin:4px 0 0;color:#c5ccd4;font-size:15px}.av-chofer .btn{margin-top:10px;width:100%;min-height:48px;justify-content:center;font-size:16px}.av-chofer ol{margin:6px 0 0;padding-left:22px}
 .cch{max-width:900px;margin:0 auto}.cch-lista{padding:12px 12px 136px;display:flex;flex-direction:column;gap:10px}
 .cch-lista>:last-child{scroll-margin-bottom:136px}
 .cch-m{display:flex;flex-direction:column;align-items:flex-start;gap:6px;max-width:88%}.cch-m.yo{align-self:flex-end;align-items:flex-end}
@@ -1782,12 +1783,22 @@ function TripContinueForm({ trip, vehicles, currentDriver, onSave, onCancel }) {
   );
 }
 
-function ChoferApp({ checadas, gpsPos, onChecar, driver, trips, inspections, vehicles, drivers, razones, clients, instructions, instant, statusRequests, onAdd, onUpdate, onAddIns, onAck, onUpdateInstant, onUpdStatusRequest, onLogout }) {
+function ChoferApp({ checadas, gpsPos, onChecar, driver, trips, inspections, vehicles, drivers, razones, clients, instructions, instant, statusRequests, onAdd, onUpdate, onAddIns, onAck, onUpdateInstant, onUpdStatusRequest, onLogout, conAvisos }) {
   const [view, setView] = useState("chat");   // lo primero que ve el chofer es dónde dar de alta su viaje
   const token = () => auth.currentUser?.getIdToken() ?? Promise.resolve("");
   const [toast, setToast] = useState("");
   const [relayTrip, setRelayTrip] = useState(null);
   const [gpsTrip, setGpsTrip] = useState(null); // Pre-filled GPS trip data
+  const avisos = useAvisos(token, true, conAvisos);
+  useEffect(() => {   // tocar un aviso lleva a donde se contesta
+    const oir = e => { if (e.data?.tipo === "ir") { irPendiente(); setView("chat"); } };
+    const leer = async () => { if (document.visibilityState === "visible" && (await irPendiente())) setView("chat"); };
+    leer();
+    navigator.serviceWorker?.addEventListener("message", oir);
+    document.addEventListener("visibilitychange", leer);
+    return () => { navigator.serviceWorker?.removeEventListener("message", oir); document.removeEventListener("visibilitychange", leer); };
+  }, []);
+  const salir = async () => { if (conAvisos) await avisos.alSalir(); onLogout(); };
   const showToast = msg => { setToast(msg); setTimeout(() => setToast(""), 3000); };
   const av = vehicles.filter(v => v.active);
   const pending = instructions.filter(i => i.driverId === driver.id && !i.ack).length;
@@ -1821,10 +1832,11 @@ function ChoferApp({ checadas, gpsPos, onChecar, driver, trips, inspections, veh
           {pending > 0 && <span className="badge ba">📋 {pending}</span>}
           {availableRelays.length > 0 && <span className="badge br">🔄 {availableRelays.length}</span>}
           <span className="tsm txt2">{driver.name}</span>
-          <button className="btn btn-g btn-sm" onClick={onLogout}><Ico path={IC.logout} size={14} /></button>
+          <button className="btn btn-g btn-sm" aria-label="Salir" onClick={salir}><Ico path={IC.logout} size={14} /></button>
         </div>
       </div>
       {toast && <div className="toast">✓ {toast}</div>}
+      {view === "chat" && conAvisos && <AvisosChofer avisos={avisos} />}
       {view === "chat" && <ChatChofer token={token} onFormulario={() => setView("nuevo")} />}
       {view === "home" && <ChoferHome checadas={checadas} gpsPos={gpsPos} onChecar={onChecar} driver={driver} trips={trips} inspections={inspections} instructions={instructions}
         availableRelays={availableRelays} vehicles={vehicles} instant={instant} statusRequests={statusRequests} onCloseTrip={cerrarServicio}
@@ -7515,7 +7527,7 @@ export default function App() {
       statusRequests={statusRequests.filter(r => r.driverId === driver?.id)}
       onAdd={addTrip} onUpdate={updTrip} onAddIns={addIns} onAck={ackInstruction}
       onUpdateInstant={updateInstant} onUpdStatusRequest={updStatusRequest}
-      onLogout={() => signOut(auth)} /></>
+      conAvisos={userInfo?.rol === "chofer"} onLogout={() => signOut(auth)} /></>
   );
 
   if (vista === "coord") return (

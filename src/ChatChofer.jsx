@@ -64,7 +64,9 @@ export default function ChatChofer({ token, onFormulario }) {
     mandar({ modo: "abrir" }, "Abriendo…");
     const volver = () => document.visibilityState === "visible" && mandar({ modo: "abrir" }, "");
     document.addEventListener("visibilitychange", volver);
-    return () => document.removeEventListener("visibilitychange", volver);
+    const llego = e => e.data?.tipo === "llego" && volver();      // aviso nuevo con la app abierta
+    navigator.serviceWorker?.addEventListener("message", llego);
+    return () => { document.removeEventListener("visibilitychange", volver); navigator.serviceWorker?.removeEventListener("message", llego); };
   }, [mandar]);
   useEffect(() => { fin.current?.scrollIntoView({ block: "end" }); }, [msgs, ocupado, error]);
 

@@ -24,13 +24,17 @@ export async function irPendiente() {
 const FRASE = x => x.replace(/https?:\/\/\S+/g, "").trim();
 const LIGA = x => (x.match(/https:\/\/business\.facebook\.com\/\S+/) || [])[0];
 
-/** Estado de los avisos en este equipo + lo que manda el bot. */
-export function useAvisos(token) {
+// En Android, Chrome ofrece instalar la app con un botón nuestro; el permiso llega al cargar la página
+let instalador = null;
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); instalador = e; window.dispatchEvent(new Event("se-puede-instalar")); });
+
+/** Estado de los avisos en este equipo + lo que manda el bot. El chofer entra por su propia ruta. */
+export function useAvisos(token, chofer = false, prendido = true) {
   const [estado, setEstado] = useState("cargando"); // cargando | sin-soporte | iphone-sin-app | bloqueado | apagado | activo
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState("");
   const tk = useRef(token); tk.current = token;
-  const llamar = useCallback((modo, extra = {}) => pedir(tk.current, "avisos", { modo, ...extra }), []);
+  const llamar = useCallback((modo, extra = {}) => (chofer ? pedir(tk.current, "chofer", { modo: "avisos", accion: modo, ...extra }) : pedir(tk.current, "avisos", { modo, ...extra })), [chofer]);
 
   const recargar = useCallback(async () => {
     const r = await llamar("estado");
@@ -39,6 +43,7 @@ export function useAvisos(token) {
   }, [llamar]);
 
   useEffect(() => {
+    if (!prendido) return;   // Cristian en modo chofer: sus avisos ya van por la otra ruta
     let vivo = true;
     (async () => {
       const r = await recargar();
@@ -55,7 +60,7 @@ export function useAvisos(token) {
     navigator.serviceWorker?.addEventListener("message", alLlegar);
     document.addEventListener("visibilitychange", alVolver);
     return () => { vivo = false; navigator.serviceWorker?.removeEventListener("message", alLlegar); document.removeEventListener("visibilitychange", alVolver); };
-  }, [llamar, recargar]);
+  }, [llamar, recargar, prendido]);
 
   const activar = async () => {
     try {
@@ -101,6 +106,34 @@ function Pasos() {
   return esIOS()
     ? <ol className="av-pasos"><li>Abre esta página en <b>Safari</b>.</li><li>Toca <b>Compartir</b> (el cuadro con la flecha).</li><li>Toca <b>Agregar a inicio</b> y luego <b>Agregar</b>.</li><li>Abre TransControl desde el ícono nuevo y activa los avisos ahí.</li></ol>
     : <ol className="av-pasos"><li>Abre esta página en <b>Chrome</b>.</li><li>Toca los <b>tres puntos</b> de arriba.</li><li>Toca <b>Instalar app</b> o <b>Agregar a pantalla principal</b>.</li><li>Abre TransControl desde el ícono nuevo.</li></ol>;
+}
+
+/** Para el chofer: instalar la app y activar sus avisos, arriba de Registrar. */
+export function AvisosChofer({ avisos }) {
+  const [msg, setMsg] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const [puede, setPuede] = useState(!!instalador);
+  useEffect(() => {
+    const si = () => setPuede(true);
+    window.addEventListener("se-puede-instalar", si);
+    return () => window.removeEventListener("se-puede-instalar", si);
+  }, []);
+  if (!esIOS() && !esAndroid()) return null;
+  const e = avisos.estado;
+  const activar = async () => { setOcupado(true); setMsg(await avisos.activar()); setOcupado(false); };
+  const instalar = async () => {
+    if (!instalador) return;
+    instalador.prompt();
+    const r = await instalador.userChoice;
+    instalador = null; setPuede(false);
+    if (r.outcome === "accepted") setMsg("Listo. Cierra esta página y abre TransControl desde su ícono nuevo.");
+  };
+  const caja = (titulo, dentro) => <section className="av-chofer" aria-label="Avisos"><b>{titulo}</b>{dentro}{msg && <p role="status">{msg}</p>}</section>;
+  if (e === "iphone-sin-app") return caja("Instala TransControl para recibir avisos", <Pasos />);
+  if (!instalada() && esAndroid() && (puede || msg.startsWith("Listo. Cierra"))) return caja("Instala TransControl en tu celular", puede && <button type="button" className="btn btn-a" onClick={instalar}>Instalar</button>);
+  if (e === "apagado") return caja("Activa los avisos", <><p>Te avisan cuando tengas algo pendiente.</p><button type="button" className="btn btn-a" disabled={ocupado} onClick={activar}>{ocupado ? "Activando…" : "Activar avisos"}</button></>);
+  if (e === "bloqueado") return caja("Los avisos están bloqueados", <p>{esIOS() ? "Entra a Ajustes → Notificaciones → TransControl y permite las notificaciones." : "Entra a Ajustes → Aplicaciones → TransControl (o Chrome) → Notificaciones y actívalas."}</p>);
+  return msg ? caja("Avisos activados", null) : null;
 }
 
 /** Tira de arriba en «Hoy»: pagos por confirmar y, si faltan, activar los avisos. */
