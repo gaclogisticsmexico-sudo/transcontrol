@@ -60,7 +60,7 @@ export function seguimiento({ trips, cartasPorte, aprobar, desde }, h) {
       : falta.includes("carta") && !cobrable && bs !== "pagado" ? { que: "carta" }
       : falta.includes("monto") ? { que: "monto", tarea: suyas.find(x => x.tipo === "monto") }
       : falta.includes("complemento") ? { que: "complemento" }
-      : falta.includes("factura") && bs !== "pagado" ? { que: "facturar" }
+      : falta.includes("factura") && bs !== "pagado" ? { que: "facturar", tarea: suyas.find(x => x.tipo === "facturar") }
       : pago.estado === "por_cobrar" ? { que: "cobrar" }
       : falta.includes("factura") ? { que: "buscar" }
       : falta.includes("carta") ? { que: "carta" }

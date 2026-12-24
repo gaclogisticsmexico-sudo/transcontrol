@@ -6656,7 +6656,7 @@ function Seguimiento({ trips, cartasPorte, tarifario, vehicles, drivers, razones
     if (sigue.que === "monto") return sigue.tarea
       ? b(`Usar ${fmt$(sigue.tarea.monto)}`, () => confirm(`¿Ponerle ${fmt$(sigue.tarea.monto)} sin IVA a este viaje?\n\n${nota(t)}\n\n${sigue.tarea.porque}.`) && hacer(t.id, () => onUpdate(t.id, { amount: sigue.tarea.monto, amountBase: sigue.tarea.base, amountExtras: sigue.tarea.extras.map(e => ({ ...e, id: genId() })) })))
       : b("Poner monto", () => abrir(t.id, "monto"));
-    if (sigue.que === "facturar") return b("Facturar", () => setTimbrando({ tipo: "facturar", cliente: t.client, servicios: [t] }));
+    if (sigue.que === "facturar") return b("Facturar", () => setTimbrando({ tipo: "facturar", cliente: t.client, servicios: [t, ...(sigue.tarea?.servicios || []).filter(x => x.id !== t.id)] }));
     if (sigue.que === "complemento") return b("Revisar complemento", () => setTimbrando({ tipo: "complemento", cliente: t.client, servicios: [t] }));
     if (sigue.que === "cobrar") return b(pago.estado === "por_cobrar" ? "Registrar pago" : "Revisar cobro", () => abrir(t.id, "cobro"), "btn-g");
     return <span className={sigue.que === "listo" ? "sg-ok" : "txt2"}>{sigue.que === "listo" ? "Completo" : (ESTADO_VIAJE[t.tripStatus]?.[1] || "").replace(/^\S+ /, "") || "Sin terminar"}</span>;
