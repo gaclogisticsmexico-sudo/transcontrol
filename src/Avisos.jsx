@@ -11,6 +11,19 @@ const equipo = () => (esIOS() ? "iPhone o iPad" : esAndroid() ? "Android" : "Com
 const cuando = t => new Date(t * 1000).toLocaleString("es-MX", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const registro = async () => { await navigator.serviceWorker.register("/sw.js", { scope: "/" }); return navigator.serviceWorker.ready; };
 
+/** A dónde lleva la notificación que se acaba de tocar (lo dejó escrito sw.js). Se lee una sola vez. */
+export async function irPendiente() {
+  try {
+    const c = await caches.open("ir"), r = await c.match("/__ir");
+    if (!r) return "";
+    const d = await r.json();
+    await c.delete("/__ir");
+    return Date.now() - d.t < 120000 ? String(d.ir) : "";
+  } catch { return ""; }
+}
+const FRASE = x => x.replace(/https?:\/\/\S+/g, "").trim();
+const LIGA = x => (x.match(/https:\/\/business\.facebook\.com\/\S+/) || [])[0];
+
 /** Estado de los avisos en este equipo + lo que manda el bot. */
 export function useAvisos(token) {
   const [estado, setEstado] = useState("cargando"); // cargando | sin-soporte | iphone-sin-app | bloqueado | apagado | activo
@@ -124,7 +137,7 @@ function Pago({ p, confirma, quien, token, alCambiar }) {
   };
   const [et, color] = ETIQUETA[p.estado] || ["", "bgr"];
   return (
-    <article className="av-pago">
+    <article className="av-pago" data-ir={p.id}>
       <div className="av-cab"><b>{pesos(p.monto)}</b><span className={`badge ${color}`}>{et}</span></div>
       <div>{p.paga || "Sin nombre de quien paga"}</div>
       <div className="txt2">{p.fecha ? `Pagado el ${fecha(p.fecha)}` : "No se lee la fecha"}{p.operacion && ` · operación ${p.operacion}`}</div>
@@ -162,16 +175,16 @@ function VerPdf({ datos }) {
   return <a className="btn btn-a" href={url} target="_blank" rel="noreferrer">Abrir el PDF</a>;
 }
 
-const PANTALLA = { pagos: "", aprobar: "Ir a Por aprobar", cfdi: "Ir a las que faltan por ligar", captura: "Ir a los que les falta algo" };
+const PANTALLA = { servicio: "Abrir el servicio", pagos: "", aprobar: "Ir a Por aprobar", cfdi: "Ir a las que faltan por ligar", captura: "Ir a los que les falta algo" };
 
-export function PantallaAvisos({ avisos, token, ir }) {
+export function PantallaAvisos({ avisos, token, ir, foco = "" }) {
   const { estado, datos, error } = avisos;
   const [msg, setMsg] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [pagos, setPagos] = useState(null);
   const [errPagos, setErrPagos] = useState("");
   const [hecho, setHecho] = useState(""); // va arriba de la lista: al contestar, el pago puede salir de ella
-  const [todos, setTodos] = useState(false);
+  const [todos, setTodos] = useState(foco.startsWith("aviso:"));
   const tk = useRef(token); tk.current = token;
   const cargar = useCallback(async () => {
     const r = await pedir(tk.current, "pagos", { modo: "lista" });
@@ -212,8 +225,9 @@ export function PantallaAvisos({ avisos, token, ir }) {
         {error && <p className="av-ojo">{error} <button className="btn btn-g btn-sm" onClick={avisos.recargar}>Reintentar</button></p>}
         {datos && !historial.length && <div className="card txt2">Aquí van a quedar los avisos que te lleguen por la app.</div>}
         {historial.length > 0 && <div className="pa-lista">{historial.slice(0, todos ? 60 : 10).map((a, i) => (
-          <div className="av-aviso" key={a.t + "-" + i}><div className="av-cab"><b>{a.titulo}</b><time>{cuando(a.t)}</time></div>{a.x && <p>{a.x}</p>}
-            {PANTALLA[a.ir] && <button className="btn btn-g btn-sm" onClick={() => ir(a.ir)}>{PANTALLA[a.ir]}</button>}</div>))}
+          <div className="av-aviso" data-ir={a.t} key={a.t + "-" + i}><div className="av-cab"><b>{a.titulo}</b><time>{cuando(a.t)}</time></div>{a.x && <p>{FRASE(a.x)}</p>}
+            {LIGA(a.x || "") && <a className="btn btn-a btn-sm" href={LIGA(a.x)} target="_blank" rel="noreferrer">Abrir la página de Meta</a>}
+            {PANTALLA[a.ir.split(":")[0]] && <button className="btn btn-g btn-sm" onClick={() => ir(a.ir)}>{PANTALLA[a.ir.split(":")[0]]}</button>}</div>))}
           {!todos && historial.length > 10 && <div className="av-aviso"><button className="btn btn-g btn-sm" onClick={() => setTodos(true)}>Ver {historial.length - 10} más</button></div>}</div>}
       </section>
 

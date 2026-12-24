@@ -4,7 +4,7 @@ import { porAprobar } from "./porAprobar.js";
 import { seguimiento, sinViaje, FILTROS } from "./seguimiento.js";
 import { TEMA_ADMIN } from "./temaAdmin.js";
 import { TimbrarFactura, TimbrarComplemento } from "./Timbrar.jsx";
-import { useAvisos, TiraAvisos, PantallaAvisos } from "./Avisos.jsx";
+import { useAvisos, TiraAvisos, PantallaAvisos, irPendiente } from "./Avisos.jsx";
 const RecorridoGps = lazy(() => import("./RecorridoGps.jsx")); // trae el mapa: solo se baja al abrirlo
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from "recharts";
 import { initializeApp } from "firebase/app";
@@ -6535,7 +6535,7 @@ const GRUPOS_APROBAR = [
   ["complemento", "Pagos sin complemento", "El cliente ya pagó una factura PPD. Reviso en Facturama si ya existe antes de timbrar."],
   ["vencida", "Cobranza vencida", "Más de 30 días. A ningún cliente se le escribe solo."],
 ];
-function BandejaAprobar({ tareas, trips, vehicles, tarifario, quien, onUpdate, onUpdateCP, onUpsertTarifa, irA, resumen, verFacturar, cartasPorte }) {
+function BandejaAprobar({ tareas, trips, vehicles, tarifario, quien, onUpdate, onUpdateCP, onUpsertTarifa, irA, resumen, verFacturar, cartasPorte, foco }) {
   const [timbrando, setTimbrando] = useState(null); // copia de la tarea: al timbrar desaparece de la lista
   const [ocupado, setOcupado] = useState("");
   const [editando, setEditando] = useState("");
@@ -6564,7 +6564,7 @@ function BandejaAprobar({ tareas, trips, vehicles, tarifario, quien, onUpdate, o
       vencida: () => [x.cliente, `${n} servicio${n === 1 ? "" : "s"}, el más antiguo de hace ${daysSince(x.fecha)} días`, <button className="btn btn-g btn-sm" onClick={() => irA("clientes")}>Ver cuenta</button>],
     }[x.tipo]();
     return (
-      <div key={x.id} className="pa-fila">
+      <div key={x.id} data-ir={[x.viaje?.id, x.cfdi?.id, ...(x.servicios || []).map(t => t.id)].filter(Boolean).join(" ")} className="pa-fila">
         <div style={{ minWidth: 0 }}><div className="pa-quien">{datos[0]}</div><div className="pa-det">{datos[1]}</div></div>
         <div className="pa-monto">{x.monto > 0 && x.tipo !== "monto" ? fmt$(x.monto) : ""}</div>
         <div className="pa-bot">{datos[2]}</div>
@@ -6584,7 +6584,7 @@ function BandejaAprobar({ tareas, trips, vehicles, tarifario, quien, onUpdate, o
       {GRUPOS_APROBAR.map(([tipo, titulo, ayuda]) => {
         const l = tareas.filter(t => t.tipo === tipo);
         if (!l.length) return null;
-        const ver = todas[tipo] ? l : l.slice(0, 6);
+        const ver = todas[tipo] || (foco && l.some(x => [x.viaje?.id, x.cfdi?.id, ...(x.servicios || []).map(t => t.id)].includes(foco))) ? l : l.slice(0, 6);
         return (
           <Fragment key={tipo}>
             <div className="pa-grupo">
@@ -6724,7 +6724,8 @@ function Seguimiento({ trips, cartasPorte, tarifario, vehicles, drivers, razones
 }
 
 function MiDia({ trips, outsourced, drivers, vehicles, razones, clients, tarifario, cartasPorte, gpsSin, gpsResp, quien,
-  onUpdate, onUpsertTarifa, onUpdateCP, onUpdateOut, irA, vistaInicial }) {
+  onUpdate, onUpsertTarifa, onUpdateCP, onUpdateOut, irA, vistaInicial, foco = "" }) {
+  const primero = l => (foco ? [...l].sort((a, b) => (b.id === foco) - (a.id === foco)) : l); // el del aviso va arriba, aunque la lista sea larga
   const [abierto, setAbierto] = useState(null);       // {id, que: "datos"|"monto"|"cobro"}
   const [ligando, setLigando] = useState(null);       // id de la carta porte con el selector abierto
   const [eleccion, setEleccion] = useState("");
@@ -6823,13 +6824,13 @@ function MiDia({ trips, outsourced, drivers, vehicles, razones, clients, tarifar
         {filtro("cobrar", "Por cobrar", complemento.length + porCobrarPUE.length + efectivo.length)}
       </div>
 
-      {vista === "aprobar" && <BandejaAprobar tareas={aprobar} {...{ trips, vehicles, tarifario, quien, onUpdate, onUpdateCP, onUpsertTarifa, irA, resumen, cartasPorte }} verFacturar={() => setVista("facturar")} />}
+      {vista === "aprobar" && <BandejaAprobar tareas={aprobar} {...{ trips, vehicles, tarifario, quien, onUpdate, onUpdateCP, onUpsertTarifa, irA, resumen, cartasPorte, foco }} verFacturar={() => setVista("facturar")} />}
 
       {tarjeta({ titulo: "Servicios que subieron los choferes y les falta algo", n: aMedias.length, color: "var(--amber)", clave: "captura", children: (<>
         {enRuta.length > 0 && <div className="tsm txt2 mb8">En ruta ahorita: {enRuta.map(t => `${String(t.driverName || "").split(" ")[0]} (${t.client || "?"})`).join(", ")}</div>}
         <div className="fcol gap8">
-          {aMedias.slice(0, 40).map(t => (
-            <div key={t.id} style={{ borderBottom: "1px solid var(--border)", paddingBottom: 8 }}>
+          {primero(aMedias).slice(0, 40).map(t => (
+            <div key={t.id} data-ir={t.id} style={{ borderBottom: "1px solid var(--border)", paddingBottom: 8 }}>
               <div className="flex aic jb wrap gap8">
                 <div><div style={{ fontWeight: 700 }}>{resumen(t)}</div>
                   <div className="flex gap4 wrap mt4">{faltaCaptura(t).map(x => <span key={x} className="badge ba">falta {x}</span>)}</div></div>
@@ -6851,7 +6852,7 @@ function MiDia({ trips, outsourced, drivers, vehicles, razones, clients, tarifar
 
       {tarjeta({ titulo: "Cartas porte y facturas de Facturama sin ligar a un servicio", n: sueltas.length, color: "var(--blue, #2563eb)", clave: "cfdi", children: (<>
         <div className="fcol gap8">
-          {sueltas.slice(0, cuantasSueltas).map(r => {
+          {primero(sueltas).slice(0, cuantasSueltas).map(r => {
             const esFact = r.tipo === "I";
             const am = esFact ? amparoFactura(r, trips) : null;
             const pf = esFact ? serviciosParaFactura(r, trips) : null;
@@ -6861,7 +6862,7 @@ function MiDia({ trips, outsourced, drivers, vehicles, razones, clients, tarifar
             const togg = id => setMarcados(p => { const cur = p[r.id] || pf.exacta; return { ...p, [r.id]: cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id] }; });
             const cands = esFact && pf.lista.length ? [] : recientes.filter(t => r.tipo === "I" || !t.sinCartaPorte).map(t => ({ t, ...puntajeCfdi(r, t, vehicles) })).filter(x => x.s >= 3).sort((a, b) => b.s - a.s).slice(0, 4);
             return (
-              <div key={r.id} style={{ borderBottom: "1px solid var(--border)", paddingBottom: 8 }}>
+              <div key={r.id} data-ir={r.id} style={{ borderBottom: "1px solid var(--border)", paddingBottom: 8 }}>
                 <div style={{ fontWeight: 700 }}>{esFact ? "🧾 Factura" : "📄 Carta porte"} {r.folio} · {r.receptor || "?"}{Number(r.subtotal) > 1 ? ` · ${fmt$(r.subtotal)} sin IVA` : ""}</div>
                 {esFact && am.ids.length > 0 && (
                   <div className="tsm" style={{ color: "var(--amber)" }}>Ya ampara {am.ids.length} servicio(s): {am.ligados.map(x => `${fmtDate(x.date)} ${fmt$(Number(x.amount) || 0)}`).join(" + ")} = {fmt$(am.suma)} · faltan {fmt$(am.falta)}</div>
@@ -7072,13 +7073,37 @@ function AdminApp({ estados, gpsPos, rol = "admin", quien, cartasPorte, clientes
   // Avisos de la app (Avisos.jsx). Al tocar uno abre su pantalla: ?ir=… si estaba cerrada, mensaje si ya estaba abierta
   const token = () => auth.currentUser?.getIdToken() ?? Promise.resolve("");
   const avisos = useAvisos(token);
-  const irAviso = d => (["aprobar", "captura", "cfdi"].includes(d) ? setTab("midia", d) : setTab("avisos"));
+  // «servicio:id», «cfdi:id», «pagos:id», «aviso:hora» o solo la pantalla. Abre la lista donde está y lo resalta
+  const [foco, setFoco] = useState({ ir: "", n: 0 });
+  const [yaNo, setYaNo] = useState("");
+  const irAviso = d => { setYaNo(""); setFoco(f => ({ ir: String(d || "avisos"), n: f.n + 1 })); };
+  const focoId = foco.ir.split(":")[1] || "";
+  useEffect(() => {
+    if (!foco.ir) return;
+    const [que, id] = foco.ir.split(":");
+    if (que === "servicio") {
+      const t = trips.find(x => x.id === id);
+      setTab("midia", t && !faltaCaptura(t).length ? "aprobar" : "captura");
+    } else if (["aprobar", "captura", "cfdi"].includes(que)) setTab("midia", que);
+    else setTab("avisos");
+    if (!id) return;
+    let i = 0;
+    const reloj = setInterval(() => {
+      const el = document.querySelector(`[data-ir~="${window.CSS.escape(id)}"]`);
+      if (el) { clearInterval(reloj); el.scrollIntoView({ block: "center" }); el.classList.add("av-foco"); setTimeout(() => el.classList.remove("av-foco"), 6000); }
+      else if (++i > 24) { clearInterval(reloj); setYaNo(que === "aviso" ? "" : "Ese pendiente ya no está en la lista: ya se resolvió o cambió de estado."); }
+    }, 250);
+    return () => clearInterval(reloj);
+  }, [foco]);
   useEffect(() => {
     const d = new URLSearchParams(window.location.search).get("ir");
     if (d) { window.history.replaceState(null, "", window.location.pathname); irAviso(d); }
-    const oir = e => e.data?.tipo === "ir" && irAviso(e.data.ir);
+    const leer = async () => { const x = document.visibilityState === "visible" && await irPendiente(); if (x) irAviso(x); };
+    if (d) irPendiente(); else leer();
+    const oir = e => { if (e.data?.tipo === "ir") { irPendiente(); irAviso(e.data.ir); } };
     navigator.serviceWorker?.addEventListener("message", oir);
-    return () => navigator.serviceWorker?.removeEventListener("message", oir);
+    document.addEventListener("visibilitychange", leer);
+    return () => { navigator.serviceWorker?.removeEventListener("message", oir); document.removeEventListener("visibilitychange", leer); };
   }, []);
   const activeIssues = inspections.filter(i => i.issues && !i.resolved).length;
   const mk = nowMon();
@@ -7139,8 +7164,9 @@ function AdminApp({ estados, gpsPos, rol = "admin", quien, cartasPorte, clientes
       <NavMovil tabs={tabs} principales={["midia", "seguimiento", "viajes", "clientes"]} tab={tab} setTab={setTab} />
       <div className="adm-cont" style={{ paddingTop: 8 }}>
         {tab === "midia" && <TiraAvisos avisos={avisos} verAvisos={() => setTab("avisos")} />}
-        {tab === "avisos" && <PantallaAvisos avisos={avisos} token={token} ir={irAviso} />}
-        {tab === "midia" && <MiDia key={vistaHoy} trips={trips} outsourced={outsourced} drivers={drivers} vehicles={vehicles} razones={razones}
+        {yaNo && <div className="av-tira" role="status"><p>{yaNo}</p><button className="btn btn-g btn-sm" onClick={() => setYaNo("")}>Entendido</button></div>}
+        {tab === "avisos" && <PantallaAvisos key={foco.n} avisos={avisos} token={token} ir={irAviso} foco={foco.ir} />}
+        {tab === "midia" && <MiDia key={vistaHoy + foco.n} foco={focoId} trips={trips} outsourced={outsourced} drivers={drivers} vehicles={vehicles} razones={razones}
           clients={clients} tarifario={tarifario} cartasPorte={cartasPorte} gpsSin={gpsSin} gpsResp={gpsResp} quien={quien}
           onUpdate={onUpdate} onUpsertTarifa={onUpsertTarifa} onUpdateCP={onUpdateCP} onUpdateOut={onUpdateOut} irA={setTab} vistaInicial={vistaHoy} />}
         {tab === "seguimiento" && <Seguimiento {...{ trips, cartasPorte, tarifario, vehicles, drivers, razones, clients, quien, onUpdate, onUpdateCP, onUpsertTarifa }} irA={setTab} verSueltas={() => setTab("midia", "cfdi")} />}

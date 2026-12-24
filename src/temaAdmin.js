@@ -123,6 +123,7 @@ body:has(.adm-raiz){background:#f4f6f9}
 .av-tira .btn{flex:none;min-height:40px}.av-activo{order:1}
 @media(max-width:700px){.av-tira{margin:10px 16px 0}}
 .av-pasos{margin:8px 0 0 20px;display:grid;gap:6px;font-size:15px}.av details{margin-top:12px}.av summary{cursor:pointer;padding:8px 0}
+.av-foco{outline:3px solid #f59e0b;outline-offset:4px;border-radius:8px;background:#fff7e6!important}
 .av-pagos{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))}
 .av-pago{display:grid;gap:6px;align-content:start;background:#fff;border:1px solid var(--border);border-radius:12px;padding:14px 16px;font-size:14px;overflow-wrap:anywhere}.av-pago ul{list-style:none}
 .av-cab{display:flex;align-items:baseline;justify-content:space-between;gap:6px 12px;flex-wrap:wrap}.av-pago .av-cab>b{font-size:20px;color:var(--navy);font-variant-numeric:tabular-nums}

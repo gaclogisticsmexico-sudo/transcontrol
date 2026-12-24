@@ -16,9 +16,11 @@ self.addEventListener("push", (e) => {
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   const ir = String((e.notification.data || {}).ir || "avisos");
-  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((l) => {
+  // Se deja escrito a dónde va: en el iPhone el mensaje se pierde si la app estaba dormida
+  const nota = caches.open("ir").then((c) => c.put("/__ir", new Response(JSON.stringify({ ir, t: Date.now() })))).catch(() => null);
+  e.waitUntil(nota.then(() => self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((l) => {
     if (!l.length) return self.clients.openWindow("/?ir=" + encodeURIComponent(ir));
     l[0].postMessage({ tipo: "ir", ir });
     return l[0].focus();
-  }));
+  })));
 });
