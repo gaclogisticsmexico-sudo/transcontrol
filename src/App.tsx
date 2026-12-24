@@ -4,6 +4,7 @@ import { porAprobar } from "./porAprobar.js";
 import { seguimiento, sinViaje, FILTROS } from "./seguimiento.js";
 import { TEMA_ADMIN } from "./temaAdmin.js";
 import { TimbrarFactura, TimbrarComplemento } from "./Timbrar.jsx";
+import ChatChofer from "./ChatChofer.jsx";
 import { useAvisos, TiraAvisos, PantallaAvisos, irPendiente } from "./Avisos.jsx";
 const RecorridoGps = lazy(() => import("./RecorridoGps.jsx")); // trae el mapa: solo se baja al abrirlo
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from "recharts";
@@ -269,6 +270,19 @@ body{background:var(--bg);color:var(--txt);font-family:'Barlow',sans-serif;font-
 .kpi{text-align:center}
 .kv{font-family:'Barlow Condensed',sans-serif;font-size:32px;font-weight:800;color:var(--amber)}
 .kl{font-size:11px;color:var(--txt2);text-transform:uppercase;letter-spacing:.05em;margin-top:2px}
+.cch{max-width:900px;margin:0 auto}.cch-lista{padding:12px 12px 136px;display:flex;flex-direction:column;gap:10px}
+.cch-lista>:last-child{scroll-margin-bottom:136px}
+.cch-m{display:flex;flex-direction:column;align-items:flex-start;gap:6px;max-width:88%}.cch-m.yo{align-self:flex-end;align-items:flex-end}
+.cch-g{background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:9px 12px;font-size:16px;line-height:1.4;white-space:pre-line;overflow-wrap:anywhere}
+.cch-m.yo .cch-g{background:#14532d;border-color:#166534}.cch-g a{color:#7cb7ff}.cch-g small{display:block;font-size:11px;color:#a3adb8;margin-top:3px;text-align:right}
+.cch-op{display:flex;flex-direction:column;gap:6px;width:100%;min-width:min(300px,80vw)}
+.cch button{font-family:'Barlow',sans-serif;font-size:16px;font-weight:600;color:var(--txt);background:var(--bg3);border:1px solid var(--border);border-radius:10px;min-height:48px;padding:9px 14px;cursor:pointer}
+.cch-op button{text-align:left;border-color:#f59e0b77}.cch-op span{display:block;font-size:13px;font-weight:400;color:#a3adb8}
+.cch button:disabled{opacity:.5}.cch button:focus-visible,.cch-txt:focus-visible{outline:2px solid var(--amber2);outline-offset:1px}
+.cch .cch-ubic,.cch .cch-env{background:var(--amber);color:#000;border-color:var(--amber)}
+.cch-esp{color:#a3adb8;font-size:14px}.cch-err{background:#ef444422;border:1px solid var(--red);border-radius:10px;padding:10px 12px;font-size:15px}.cch-err>div{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.cch-pie{position:fixed;left:0;right:0;bottom:56px;display:flex;gap:6px;padding:8px;background:var(--bg2);border-top:1px solid var(--border);z-index:90}
+.cch .cch-pie button{padding:0 11px;min-height:44px;font-size:14px}.cch-txt{flex:1;min-width:0;background:var(--bg3);border:1px solid var(--border);border-radius:10px;color:var(--txt);font:16px 'Barlow',sans-serif;padding:0 12px}
 .hdr{background:var(--bg2);border-bottom:1px solid var(--border);padding:12px 16px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:50}
 .logo{font-family:'Barlow Condensed',sans-serif;font-size:22px;font-weight:800;color:var(--amber);letter-spacing:.05em}
 .stitle{font-family:'Barlow Condensed',sans-serif;font-size:18px;font-weight:700;letter-spacing:.04em;color:var(--txt);margin-bottom:12px}
@@ -1423,7 +1437,7 @@ function ChoferHome({ checadas, gpsPos, onChecar, driver, trips, inspections, in
                   {t.canal === "whatsapp" && <span> · 💬 iniciado por WhatsApp</span>}
                 </div>
                 {onCloseTrip && <button className="btn btn-gr btn-sm" style={{ width: "100%", justifyContent: "center" }} onClick={() => onCloseTrip(t)}>✅ Ya lo entregué — cerrar</button>}
-                <div className="tsm txt2 mt4">Si quedó a medias o en patio, avísalo por WhatsApp al bot o al coordinador.</div>
+                <div className="tsm txt2 mt4">Si quedó a medias o en patio, avísalo en Registrar → Pausar servicio.</div>
               </div>
             );
           })}
@@ -1517,9 +1531,9 @@ function ChoferHome({ checadas, gpsPos, onChecar, driver, trips, inspections, in
       })()}
       <div className="stitle">Acciones rápidas</div>
       <div className="g2 mb16">
-        <div className="card card-click" style={{ borderColor: "#f59e0b44" }} onClick={() => onNav("nuevo")}>
+        <div className="card card-click" style={{ borderColor: "#f59e0b44" }} onClick={() => onNav("chat")}>
           <div style={{ color: "var(--amber)", marginBottom: 6 }}><Ico path={IC.plus} size={28} /></div>
-          <div style={{ fontWeight: 700 }}>Registrar Viaje</div><div className="txt2 tsm">Nuevo viaje realizado</div>
+          <div style={{ fontWeight: 700 }}>Registrar viaje</div><div className="txt2 tsm">Iniciar, terminar o mandar evidencia</div>
         </div>
         <div className="card card-click" style={{ borderColor: "#22c55e44" }} onClick={() => onNav("inspeccion")}>
           <div style={{ color: "var(--green)", marginBottom: 6 }}><Ico path={IC.wrench} size={28} /></div>
@@ -1769,7 +1783,8 @@ function TripContinueForm({ trip, vehicles, currentDriver, onSave, onCancel }) {
 }
 
 function ChoferApp({ checadas, gpsPos, onChecar, driver, trips, inspections, vehicles, drivers, razones, clients, instructions, instant, statusRequests, onAdd, onUpdate, onAddIns, onAck, onUpdateInstant, onUpdStatusRequest, onLogout }) {
-  const [view, setView] = useState("home");
+  const [view, setView] = useState("chat");   // lo primero que ve el chofer es dónde dar de alta su viaje
+  const token = () => auth.currentUser?.getIdToken() ?? Promise.resolve("");
   const [toast, setToast] = useState("");
   const [relayTrip, setRelayTrip] = useState(null);
   const [gpsTrip, setGpsTrip] = useState(null); // Pre-filled GPS trip data
@@ -1794,7 +1809,7 @@ function ChoferApp({ checadas, gpsPos, onChecar, driver, trips, inspections, veh
     return ok;
   };
   const navTabs = [
-    { id: "home", icon: IC.home, lbl: "Inicio" }, { id: "nuevo", icon: IC.plus, lbl: "Viaje" },
+    { id: "chat", icon: IC.plus, lbl: "Registrar" }, { id: "home", icon: IC.home, lbl: "Inicio" },
     { id: "inspeccion", icon: IC.wrench, lbl: "Inspección" }, { id: "viajes", icon: IC.list, lbl: "Mis Viajes" },
     { id: "mis-ins", icon: IC.eye, lbl: "Mis Insp." },
   ];
@@ -1810,6 +1825,7 @@ function ChoferApp({ checadas, gpsPos, onChecar, driver, trips, inspections, veh
         </div>
       </div>
       {toast && <div className="toast">✓ {toast}</div>}
+      {view === "chat" && <ChatChofer token={token} onFormulario={() => setView("nuevo")} />}
       {view === "home" && <ChoferHome checadas={checadas} gpsPos={gpsPos} onChecar={onChecar} driver={driver} trips={trips} inspections={inspections} instructions={instructions}
         availableRelays={availableRelays} vehicles={vehicles} instant={instant} statusRequests={statusRequests} onCloseTrip={cerrarServicio}
         onNav={setView} onAck={onAck} onRelay={t => { setRelayTrip(t); setView("relay"); }}
